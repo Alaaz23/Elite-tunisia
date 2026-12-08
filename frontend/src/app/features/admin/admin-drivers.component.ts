@@ -12,6 +12,7 @@ import { ApiHttpError } from '../../core/models/api-http-error';
     <section class="drivers">
       <header><p class="eyebrow">FLOTTE & ÉQUIPE</p><h1>Chauffeurs</h1><p>Gérez les chauffeurs disponibles pour les réservations avec chauffeur.</p></header>
       @if (error()) { <p class="alert alert-error" role="alert">{{ error() }}</p> }
+      @if (listError()) { <p class="alert alert-error" role="alert">{{ listError() }}</p> }
       @if (success()) { <p class="alert alert-success" role="status">{{ success() }}</p> }
       @if (loading()) { <p role="status">Chargement des chauffeurs…</p> }
       <form class="editor" [formGroup]="form" (ngSubmit)="create()">
@@ -58,6 +59,7 @@ export class AdminDriversComponent implements OnInit {
   protected readonly loading = signal(true);
   protected readonly busy = signal(false);
   protected readonly error = signal('');
+  protected readonly listError = signal('');
   protected readonly success = signal('');
   protected readonly form = this.builder.group({
     firstName: ['', [Validators.required, Validators.maxLength(80)]],
@@ -94,14 +96,19 @@ export class AdminDriversComponent implements OnInit {
 
   private load(): void {
     this.loading.set(true);
+    this.listError.set('');
     this.api.list().subscribe({
       next: (drivers) => { this.drivers.set(drivers); this.loading.set(false); this.busy.set(false); },
-      error: (error: unknown) => { this.fail(error, 'Impossible de charger les chauffeurs.'); this.loading.set(false); },
+      error: (error: unknown) => { this.listError.set(this.messageFor(error, 'Impossible de charger les chauffeurs.')); this.loading.set(false); this.busy.set(false); },
     });
   }
 
   private fail(error: unknown, fallback: string): void {
     this.busy.set(false);
-    this.error.set(error instanceof ApiHttpError ? error.message : error instanceof HttpErrorResponse ? error.error?.detail ?? fallback : fallback);
+    this.error.set(this.messageFor(error, fallback));
+  }
+
+  private messageFor(error: unknown, fallback: string): string {
+    return error instanceof ApiHttpError ? error.message : error instanceof HttpErrorResponse ? error.error?.detail ?? fallback : fallback;
   }
 }

@@ -20,6 +20,7 @@ export function maxThreeDecimals(control: AbstractControl): ValidationErrors | n
       <header><p class="eyebrow">ADMINISTRATION <span>/</span> SERVICES</p><h1 id="services-title">Services <em>additionnels.</em></h1>
         <p>Options proposées dans les devis. Un service n'est jamais supprimé : il est désactivé et reste référencé par les devis existants.</p></header>
       @if (error()) { <p class="alert alert-error" role="alert">{{ error() }}</p> }
+      @if (listError()) { <p class="alert alert-error" role="alert">{{ listError() }}</p> }
       @if (success()) { <p class="alert alert-success" role="status">{{ success() }}</p> }
       <div class="layout">
         <section class="list" aria-label="Services enregistrés">
@@ -108,6 +109,7 @@ export class AdminServicesComponent implements OnInit {
   protected readonly saving = signal(false);
   protected readonly busy = signal(false);
   protected readonly error = signal('');
+  protected readonly listError = signal('');
   protected readonly success = signal('');
   protected readonly editingId = signal<string | null>(null);
   protected readonly page = signal(0);
@@ -128,6 +130,7 @@ export class AdminServicesComponent implements OnInit {
 
   protected load(page: number): void {
     this.loading.set(true);
+    this.listError.set('');
     const status = this.filters.controls.status.value;
     const requestId = ++this.latestLoadId;
     this.api.list(this.filters.controls.search.value.trim(), status === 'all' ? null : status === 'active', page).subscribe({
@@ -136,7 +139,7 @@ export class AdminServicesComponent implements OnInit {
         this.services.set(result.content); this.page.set(result.page); this.totalPages.set(result.totalPages); this.total.set(result.totalElements);
         this.loading.set(false);
       },
-      error: (error: unknown) => { this.fail(error, 'Impossible de charger les services.'); this.loading.set(false); },
+      error: (error: unknown) => { this.listError.set(this.messageFor(error, 'Impossible de charger les services.')); this.loading.set(false); },
     });
   }
 
@@ -180,6 +183,10 @@ export class AdminServicesComponent implements OnInit {
   }
 
   private fail(error: unknown, fallback: string): void {
-    this.error.set(error instanceof ApiHttpError ? error.message : error instanceof HttpErrorResponse ? error.error?.detail ?? fallback : fallback);
+    this.error.set(this.messageFor(error, fallback));
+  }
+
+  private messageFor(error: unknown, fallback: string): string {
+    return error instanceof ApiHttpError ? error.message : error instanceof HttpErrorResponse ? error.error?.detail ?? fallback : fallback;
   }
 }

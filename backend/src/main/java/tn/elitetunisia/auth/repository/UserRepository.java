@@ -13,6 +13,9 @@ import tn.elitetunisia.auth.entity.UserEntity;
 
 public interface UserRepository extends JpaRepository<UserEntity, UUID> {
     @EntityGraph(attributePaths = {"roles", "roles.permissions"})
+    Optional<UserEntity> findWithAuthoritiesById(UUID id);
+
+    @EntityGraph(attributePaths = {"roles", "roles.permissions"})
     Optional<UserEntity> findByEmailIgnoreCase(String email);
     boolean existsByEmailIgnoreCase(String email);
 

@@ -27,7 +27,7 @@ Les scripts E2E nécessitent les serveurs déjà démarrés avec le profil `test
 
 - `Forgot password` est encore un placeholder; aucun endpoint de récupération ou de réinitialisation n'a été demandé/ajouté à l'API de cette étape.
 - Vérification d'e-mail, limitation de débit, règles de verrouillage et matrice fine de toutes les opérations métier restent à livrer.
-- Le compte E2E `superadmin@example.test` / `Test-Admin-123!` n'est créé que si le profil `test` et `app.test-seed.admin=true` sont actifs. Ne pas utiliser ces identifiants hors test.
+- Le compte E2E `superadmin@example.test` (mot de passe fourni par `TEST_ADMIN_PASSWORD`, jamais dans le dépôt) n'est créé que si le profil `test` et `app.test-seed.admin=true` sont actifs. Ne pas utiliser ces identifiants hors test.
 - Tests Playwright exécutés avec Microsoft Edge déjà installé, car le téléchargement Chromium Playwright échoue sur le certificat réseau local.
 - L'instance PostgreSQL de développement doit être créée/configurée puis démarrée avec les identifiants du `.env` local; aucune valeur de la base machine n'a été lue ou modifiée.
 

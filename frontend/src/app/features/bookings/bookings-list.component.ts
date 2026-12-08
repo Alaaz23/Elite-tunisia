@@ -1,4 +1,5 @@
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Booking, BookingApiService, BookingFilters, bookingDate, bookingMoney, bookingStatus, toBookingInstant } from '../../core/services/booking-api.service';
@@ -37,6 +38,8 @@ import { Booking, BookingApiService, BookingFilters, bookingDate, bookingMoney, 
 export class BookingsListComponent implements OnInit {
   private readonly api = inject(BookingApiService);
   private readonly route = inject(ActivatedRoute);
+  private readonly destroyRef = inject(DestroyRef);
+  private latestRequest = 0;
   protected readonly admin = signal(false);
   protected readonly bookings = signal<Booking[]>([]);
   protected readonly loading = signal(true);
@@ -52,20 +55,21 @@ export class BookingsListComponent implements OnInit {
   protected basePath() { return this.admin() ? '/admin/bookings' : '/customer/bookings'; }
   ngOnInit(): void {
     this.admin.set(this.route.snapshot.data['adminBookings'] === true);
-    this.api.policy().subscribe({ next: (policy) => this.zone = policy.businessTimeZone, error: () => this.error.set('Le fuseau métier est indisponible.') });
+    this.api.policy().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: (policy) => this.zone = policy.businessTimeZone, error: () => this.error.set('Le fuseau métier est indisponible.') });
     this.load();
   }
   protected search(): void { this.page.set(0); this.load(); }
   protected changePage(page: number): void { this.page.set(page); this.load(); }
   private load(): void {
+    const requestId = ++this.latestRequest;
     const value = this.form.getRawValue();
     let filter: BookingFilters;
     try { filter = { ...value, page: this.page(), size: 25, startDate: value.startDate ? toBookingInstant(value.startDate, this.zone) : '', endDate: value.endDate ? toBookingInstant(value.endDate, this.zone) : '' }; }
-    catch { this.error.set('Les dates du filtre sont invalides.'); return; }
+    catch { this.bookings.set([]); this.total.set(0); this.pages.set(0); this.page.set(0); this.loading.set(false); this.error.set('Les dates du filtre sont invalides.'); return; }
     this.loading.set(true); this.error.set('');
-    this.api.list(filter, this.admin()).subscribe({
-      next: (result) => { this.bookings.set(result.content); this.pages.set(result.totalPages); this.total.set(result.totalElements); this.loading.set(false); },
-      error: (error: unknown) => { this.bookings.set([]); this.error.set(error instanceof Error ? error.message : 'La liste est indisponible.'); this.loading.set(false); },
+    this.api.list(filter, this.admin()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (result) => { if (requestId !== this.latestRequest) return; this.bookings.set(result.content); this.pages.set(result.totalPages); this.total.set(result.totalElements); this.loading.set(false); },
+      error: (error: unknown) => { if (requestId !== this.latestRequest) return; this.bookings.set([]); this.total.set(0); this.pages.set(0); this.page.set(0); this.error.set(error instanceof Error ? error.message : 'La liste est indisponible.'); this.loading.set(false); },
     });
   }
 }

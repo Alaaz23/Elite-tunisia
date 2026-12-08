@@ -40,7 +40,7 @@ public class ApiExceptionHandler {
     @ExceptionHandler(tn.elitetunisia.payment.PaymentException.class)
     ResponseEntity<ProblemDetail> handlePayment(tn.elitetunisia.payment.PaymentException exception) {
         HttpStatus status = switch (exception.getCode()) {
-            case "QUOTE_NOT_FOUND" -> HttpStatus.NOT_FOUND;
+            case "QUOTE_NOT_FOUND", "PAYMENT_NOT_FOUND" -> HttpStatus.NOT_FOUND;
             case "INVALID_PAYMENT" -> HttpStatus.BAD_REQUEST;
             default -> HttpStatus.CONFLICT;
         };
@@ -85,6 +85,7 @@ public class ApiExceptionHandler {
             Map.entry("QUOTE_NOT_FOUND", "Devis introuvable."),
             Map.entry("QUOTE_NOT_ACCEPTED", "Le devis doit être accepté avant d'être facturé."),
             Map.entry("PAYMENT_NOT_FOUND", "Paiement introuvable."),
+            Map.entry("INVALID_REPORT_PERIOD", "La période demandée est invalide : la date de fin doit suivre la date de début, sur 366 jours au maximum."),
             Map.entry("PAYMENT_NOT_CAPTURED", "Seul un paiement encaissé peut être rattaché à une facture."),
             Map.entry("LOGIN_THROTTLED", "Trop de tentatives de connexion. Réessayez dans quelques minutes."),
             Map.entry("LAST_SUPER_ADMIN", "Le dernier super administrateur actif ne peut être ni désactivé ni rétrogradé."),
@@ -218,6 +219,11 @@ public class ApiExceptionHandler {
     @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class)
     ResponseEntity<ProblemDetail> handleMethodNotAllowed(Exception exception) {
         return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).body(problem(HttpStatus.METHOD_NOT_ALLOWED, "Méthode HTTP non autorisée pour cette ressource."));
+    }
+
+    @ExceptionHandler(org.springframework.web.HttpMediaTypeNotSupportedException.class)
+    ResponseEntity<ProblemDetail> handleUnsupportedMediaType(Exception exception) {
+        return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE).body(problem(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Type de contenu non pris en charge."));
     }
 
     @ExceptionHandler(Exception.class)

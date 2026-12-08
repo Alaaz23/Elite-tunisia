@@ -38,9 +38,10 @@ import tn.elitetunisia.payment.provider.PaymentResult;
 import tn.elitetunisia.quote.QuoteRepository;
 import tn.elitetunisia.quote.QuoteRequest;
 import tn.elitetunisia.quote.QuoteService;
+import tn.elitetunisia.PostgresTestGuard;
 
 /**
- * Neuf scénarios de paiement sur PostgreSQL réel (elite_a4_test) avec un fournisseur de test contrôlé.
+ * Neuf scénarios de paiement sur PostgreSQL réel dédié aux tests avec un fournisseur de test contrôlé.
  * Aucun fournisseur réel n'est utilisé. Le workflow financier n'est pas modifié.
  */
 @SpringBootTest
@@ -50,8 +51,6 @@ public class PaymentScenariosPostgresIT {
     static {
         PostgresTestHelper.configurePostgresIfRequested();
     }
-
-    private static final String EXPECTED_DB = "elite_a4_test";
 
     @Autowired PaymentRepository payments;
     @Autowired PaymentEventRepository events;
@@ -66,7 +65,9 @@ public class PaymentScenariosPostgresIT {
     void requirePostgres() throws Exception {
         PostgresTestHelper.requirePostgresIfRequested(jdbc);
         String db = jdbc.queryForObject("SELECT current_database()", String.class);
-        assertEquals(EXPECTED_DB, db, "Les tests de paiement doivent cibler uniquement elite_a4_test");
+        String expectedDatabase = PostgresTestGuard.validate(System.getenv("ELITE_POSTGRES_URL"),
+                System.getenv("ELITE_POSTGRES_USERNAME"), System.getenv("ELITE_POSTGRES_PASSWORD")).database();
+        assertEquals(expectedDatabase, db, "Les tests de paiement doivent cibler la base dediee validee");
     }
 
     private record Accepted(UUID quoteId, UUID owner, BigDecimal total) {}

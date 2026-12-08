@@ -1,6 +1,6 @@
 import { APIRequestContext } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { ADMIN_EMAIL, ADMIN_PASSWORD } from './admin-credentials';
+import { ADMIN_EMAIL, adminPassword } from './admin-credentials';
 
 test.describe.serial('Service catalogue', () => {
   const suffix = Date.now().toString();
@@ -9,7 +9,7 @@ test.describe.serial('Service catalogue', () => {
   const serviceName = `Siège bébé ${suffix}`;
 
   test.beforeAll(async ({ request }) => {
-    const admin = await apiLogin(request, ADMIN_EMAIL, ADMIN_PASSWORD);
+    const admin = await apiLogin(request, ADMIN_EMAIL, adminPassword());
     const csrf = await csrfToken(request);
     const response = await request.post('/api/admin/users', { headers: { Authorization: `Bearer ${admin}`, 'X-XSRF-TOKEN': csrf }, data: {
       firstName: 'Service', lastName: 'Agent', email: agentEmail, phone: '+216 20 123 456', password, role: 'AGENT', jobTitle: 'Agent' } });
@@ -17,7 +17,7 @@ test.describe.serial('Service catalogue', () => {
   });
 
   test('manager creates, edits, deactivates and reactivates a service', async ({ page }) => {
-    await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+    await login(page, ADMIN_EMAIL, adminPassword());
     await page.getByRole('link', { name: 'Services', exact: true }).click();
     await expect(page.getByRole('heading', { name: /Services additionnels/ })).toBeVisible();
 
@@ -74,7 +74,7 @@ async function login(page: import('@playwright/test').Page, email: string, passw
   await page.getByLabel('Adresse e-mail').fill(email);
   await page.getByLabel('Mot de passe').fill(password);
   await page.getByRole('button', { name: /Se connecter/ }).click();
-  await expect(page).toHaveURL(/\/admin$/);
+  await expect(page).toHaveURL(/\/admin(\/bookings)?$/);
 }
 async function csrfToken(request: APIRequestContext): Promise<string> { return (await (await request.get('/api/auth/csrf')).json()).token as string; }
 async function apiLogin(request: APIRequestContext, email: string, password: string): Promise<string> {

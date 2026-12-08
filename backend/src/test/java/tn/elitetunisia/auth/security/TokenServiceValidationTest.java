@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Date;
+import java.util.UUID;
 
 import javax.crypto.SecretKey;
 
@@ -19,12 +20,13 @@ import io.jsonwebtoken.security.Keys;
 class TokenServiceValidationTest {
 
     private static final String SECRET = "0123456789abcdef0123456789abcdef";
+    private static final UUID USER_ID = UUID.randomUUID();
     private final TokenService tokens = new TokenService(SECRET, 15);
     private final SecretKey key = Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8));
 
     @Test
     void acceptsTokenIssuedByTheService() {
-        assertEquals("client@example.test", tokens.parse(tokens.createAccessToken("client@example.test")).getSubject());
+        assertEquals(USER_ID.toString(), tokens.parse(tokens.createAccessToken(USER_ID)).getSubject());
     }
 
     @Test
@@ -37,7 +39,7 @@ class TokenServiceValidationTest {
 
     @Test
     void rejectsTamperedPayloadWithOriginalSignature() {
-        String valid = tokens.createAccessToken("client@example.test");
+        String valid = tokens.createAccessToken(USER_ID);
         String[] parts = valid.split("\\.");
         String payload = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString("{\"sub\":\"admin@example.test\",\"exp\":4102444800}".getBytes(StandardCharsets.UTF_8));

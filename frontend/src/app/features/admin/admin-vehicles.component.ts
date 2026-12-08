@@ -12,6 +12,7 @@ import { CatalogueApiService, BrandSummary, CategorySummary, VehicleFilters, Veh
     <section class="admin-page" aria-labelledby="vehicles-admin-title">
       <header class="page-heading"><div><p class="eyebrow">ADMINISTRATION <span>/</span> FLOTTE</p><h1 id="vehicles-admin-title">Parc <em>véhicules.</em></h1></div><span class="count-label">{{ total() }} véhicules</span></header>
       @if (error()) { <p class="alert alert-error" role="alert">{{ error() }}</p> }
+      @if (listError()) { <p class="alert alert-error" role="alert">{{ listError() }}</p> }
       @if (success()) { <p class="alert alert-success" role="status">{{ success() }}</p> }
       <div class="toolbar"><label class="search"><span>Recherche</span><input [value]="searchText()" (input)="searchText.set($any($event.target).value)" (keyup.enter)="search()" placeholder="Marque ou modèle"></label><button class="button button-secondary" type="button" (click)="search()">Rechercher</button>@if (canManage()) { <button class="button button-primary" type="button" (click)="newVehicle()">+ Nouveau véhicule</button> }</div>
       @if (loading()) { <p class="loading-state" role="status">Chargement du parc…</p> }
@@ -96,6 +97,7 @@ export class AdminVehiclesComponent implements OnInit {
   protected readonly uploading = signal(false);
   protected readonly formOpen = signal(false);
   protected readonly error = signal('');
+  protected readonly listError = signal('');
   protected readonly success = signal('');
   protected readonly editingId = signal<string | null>(null);
   protected readonly page = signal(0);
@@ -231,8 +233,8 @@ export class AdminVehiclesComponent implements OnInit {
     const filters: VehicleFilters = { search: this.searchText().trim(), sort: 'newest', page: this.page(), size: this.pageSize };
     this.loading.set(true);
     this.api.vehicles(filters, true).subscribe({
-      next: (result) => { this.vehicles.set(result.content); this.page.set(result.page); this.pages.set(result.totalPages); this.total.set(result.totalElements); this.loading.set(false); },
-      error: (error: unknown) => { this.vehicles.set([]); this.error.set(this.errorText(error)); this.loading.set(false); },
+      next: (result) => { this.vehicles.set(result.content); this.page.set(result.page); this.pages.set(result.totalPages); this.total.set(result.totalElements); this.listError.set(''); this.loading.set(false); },
+      error: (error: unknown) => { this.vehicles.set([]); this.listError.set(this.errorText(error)); this.loading.set(false); },
     });
   }
 

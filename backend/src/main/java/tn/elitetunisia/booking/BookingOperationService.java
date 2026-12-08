@@ -4,6 +4,8 @@ import java.math.BigDecimal;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tn.elitetunisia.vehicle.VehicleMaintenancePeriodEntity;
+import tn.elitetunisia.vehicle.VehicleMaintenancePeriodRepository;
 import tn.elitetunisia.vehicle.VehicleRepository;
 import tn.elitetunisia.vehicle.VehicleStatus;
 import tn.elitetunisia.common.audit.AuditService;
@@ -21,12 +23,14 @@ public class BookingOperationService {
     private final InvoiceService invoices;
     private final BookingService bookingService;
     private final BillingRequestService billing;
+    private final VehicleMaintenancePeriodRepository maintenancePeriods;
 
     public BookingOperationService(BookingOperationRepository ops, BookingRepository bookings, VehicleRepository vehicles,
             AuditService audit, BookingEventRepository events, InvoiceService invoices, BookingService bookingService,
-            BillingRequestService billing) {
+            BillingRequestService billing, VehicleMaintenancePeriodRepository maintenancePeriods) {
         this.ops = ops; this.bookings = bookings; this.vehicles = vehicles; this.audit = audit;
         this.events = events; this.invoices = invoices; this.bookingService = bookingService; this.billing = billing;
+        this.maintenancePeriods = maintenancePeriods;
     }
 
     @Transactional
@@ -42,6 +46,9 @@ public class BookingOperationService {
 
         // set vehicle status to RENTED and validate vehicle
         var vehicle = vehicles.findLocked(booking.getVehicle().getId()).orElseThrow(() -> new BookingException("VEHICLE_NOT_FOUND", "Vehicle not found"));
+        if (vehicle.getStatus() != VehicleStatus.AVAILABLE) {
+            throw new BookingException("VEHICLE_NOT_AVAILABLE", "Le véhicule n'est pas disponible pour un départ.");
+        }
 
         // if there are previous operations, ensure odometer is non-decreasing
         for (var e : existing) {
@@ -92,7 +99,15 @@ public class BookingOperationService {
         var vehicle = vehicles.findLocked(booking.getVehicle().getId()).orElseThrow(() -> new BookingException("VEHICLE_NOT_FOUND", "Vehicle not found"));
 
         // decide vehicle status after return
-        if (damages != null && !damages.isBlank()) vehicle.setStatus(VehicleStatus.MAINTENANCE); else vehicle.setStatus(VehicleStatus.AVAILABLE);
+        if (damages != null && !damages.isBlank()) {
+            // même journal que VehicleService : une période de maintenance s'ouvre lors d'un retour endommagé
+            if (vehicle.getStatus() != VehicleStatus.MAINTENANCE) {
+                maintenancePeriods.save(new VehicleMaintenancePeriodEntity(vehicle, actorId, java.time.Instant.now()));
+            }
+            vehicle.setStatus(VehicleStatus.MAINTENANCE);
+        } else {
+            vehicle.setStatus(VehicleStatus.AVAILABLE);
+        }
 
         BookingOperationEntity op = new BookingOperationEntity(bookingId, actorId, "RETURN", null, odometerEnd, null, fuelEnd, damages, extraCharges == null ? BigDecimal.ZERO : extraCharges);
         ops.saveAndFlush(op);

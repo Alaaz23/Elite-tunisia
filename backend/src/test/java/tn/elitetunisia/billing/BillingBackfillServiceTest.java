@@ -142,6 +142,13 @@ class BillingBackfillServiceTest {
         String fingerprint = backfill.dryRun().fingerprint();
         givenLock(List.of(stale));
         givenLockHeldByThisRun();
+        UUID requestId = UUID.randomUUID();
+        var request = mock(BillingRequestEntity.class);
+        when(request.getId()).thenReturn(requestId);
+        when(request.getInvoiceId()).thenReturn(UUID.randomUUID());
+        when(billing.enqueueMainInvoice(any(), any())).thenReturn(request);
+        when(billing.process(requestId)).thenReturn(BillingRequestService.Outcome.DONE);
+        when(billing.get(requestId)).thenReturn(request);
 
         backfill.execute(UUID.randomUUID(), fingerprint);
 

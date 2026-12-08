@@ -21,9 +21,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import tn.elitetunisia.PostgresTestHelper;
+import tn.elitetunisia.PostgresTestGuard;
 
 /**
- * Verrou advisory du planificateur de réconciliation sur PostgreSQL réel (elite_a4_test).
+ * Verrou advisory du planificateur de réconciliation sur PostgreSQL réel dédié aux tests.
  * La réconciliation est remplacée par un double pour contrôler précisément le point d'interruption ;
  * le verrou, lui, est réel. Les sondes passent par une autre connexion, sans threads ni délais.
  */
@@ -35,14 +36,15 @@ public class PaymentReconciliationWorkerLockPostgresIT {
         PostgresTestHelper.configurePostgresIfRequested();
     }
 
-    private static final String EXPECTED_DB = "elite_a4_test";
     private static final Duration OLDER = Duration.ofMinutes(15);
 
     @Autowired JdbcTemplate jdbc;
 
     private void requirePostgres() throws Exception {
         PostgresTestHelper.requirePostgresIfRequested(jdbc);
-        assertEquals(EXPECTED_DB, jdbc.queryForObject("SELECT current_database()", String.class));
+        String expectedDatabase = PostgresTestGuard.validate(System.getenv("ELITE_POSTGRES_URL"),
+                System.getenv("ELITE_POSTGRES_USERNAME"), System.getenv("ELITE_POSTGRES_PASSWORD")).database();
+        assertEquals(expectedDatabase, jdbc.queryForObject("SELECT current_database()", String.class));
     }
 
     /** Vrai si la clé est libre pour une autre session ; la sonde libère immédiatement si elle l'obtient. */

@@ -34,6 +34,7 @@ export class ServiceCatalogueApiService {
     if (active !== null) params = params.set('active', active);
     return this.http.get<CatalogueServicePage>(`${this.root}/api/admin/services`, { params });
   }
+  listPublic() { return this.http.get<CatalogueService[]>(`${this.root}/api/services`); }
   create(input: ServiceCreateInput) { return this.http.post<CatalogueService>(`${this.root}/api/admin/services`, input); }
   update(id: string, input: ServiceUpdateInput) { return this.http.put<CatalogueService>(`${this.root}/api/admin/services/${id}`, input); }
   activate(id: string) { return this.http.post<CatalogueService>(`${this.root}/api/admin/services/${id}/activate`, {}); }

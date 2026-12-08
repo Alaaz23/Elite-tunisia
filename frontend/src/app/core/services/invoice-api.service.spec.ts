@@ -42,4 +42,12 @@ describe('InvoiceApiService', () => {
     expect(request.request.responseType).toBe('blob');
     request.flush(new Blob(['pdf']));
   });
+
+  it('loads the admin detail and history of an invoice', () => {
+    service.getForAdmin('invoice-1').subscribe();
+    http.expectOne('/api/admin/invoices/invoice-1').flush({});
+
+    service.listEventsForAdmin('invoice-1').subscribe();
+    http.expectOne('/api/admin/invoices/invoice-1/events').flush([]);
+  });
 });

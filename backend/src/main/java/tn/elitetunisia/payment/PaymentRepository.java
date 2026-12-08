@@ -7,10 +7,11 @@ import java.util.Optional;
 import java.util.UUID;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.QueryHint;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.QueryHints;
 import org.springframework.data.repository.query.Param;
 
@@ -23,6 +24,11 @@ public interface PaymentRepository extends JpaRepository<PaymentEntity, UUID> {
     @Query("select p.id from PaymentEntity p where p.status = tn.elitetunisia.payment.PaymentStatus.UNKNOWN "
             + "or (p.status = tn.elitetunisia.payment.PaymentStatus.PENDING and p.createdAt < :pendingBefore) order by p.createdAt")
     List<UUID> findReconciliationCandidates(@Param("pendingBefore") Instant pendingBefore, Pageable page);
+
+    @Query("select p from PaymentEntity p where (:status is null or p.status = :status) "
+            + "and (:start is null or p.createdAt >= :start) and (:end is null or p.createdAt < :end)")
+    Page<PaymentEntity> searchForAdmin(@Param("status") PaymentStatus status, @Param("start") Instant start,
+            @Param("end") Instant end, Pageable pageable);
 
     @Query("select p.booking.id from PaymentEntity p where p.id = :id")
     Optional<UUID> findBookingIdOf(@Param("id") UUID id);

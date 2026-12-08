@@ -7,6 +7,8 @@ import org.springframework.data.jpa.repository.Query;
 public interface ConfiguredServiceRepository extends JpaRepository<ConfiguredServiceEntity, UUID> {
     List<ConfiguredServiceEntity> findByActiveTrueAndCurrencyOrderByNameAsc(String currency);
 
+    List<ConfiguredServiceEntity> findByActiveTrueOrderByNameAsc();
+
     @Query("select s from ConfiguredServiceEntity s where :search = '' or lower(s.name) like lower(concat('%', :search, '%'))")
     Page<ConfiguredServiceEntity> search(String search, Pageable pageable);
 

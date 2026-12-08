@@ -4,6 +4,20 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
 import { ApiHttpError } from '../../core/models/api-http-error';
 
+// Accepts only same-origin relative paths: rejects "//host" and "/\host" (protocol-relative or backslash variants).
+export function safeReturnUrl(value: string | null): string | null {
+  if (!value || !value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\')) return null;
+  return value;
+}
+
+// Le tableau de bord admin n'est ouvert qu'à ces rôles ; les autres membres de l'équipe atterrissent sur les réservations.
+const ADMIN_DASHBOARD_ROLES = ['SUPER_ADMIN', 'MANAGER', 'ACCOUNTANT'];
+
+export function defaultTargetFor(roles: string[]): string {
+  if (roles.includes('CUSTOMER')) return '/customer/dashboard';
+  return roles.some((role) => ADMIN_DASHBOARD_ROLES.includes(role)) ? '/admin' : '/admin/bookings';
+}
+
 @Component({
   selector: 'app-login',
   imports: [ReactiveFormsModule, RouterLink],
@@ -77,8 +91,7 @@ export class LoginComponent {
           return;
         }
         const target = this.route.snapshot.queryParamMap.get('returnUrl');
-        const defaultTarget = session.roles.includes('CUSTOMER') ? '/customer/dashboard' : '/admin';
-        void this.router.navigateByUrl(target?.startsWith('/') ? target : defaultTarget);
+        void this.router.navigateByUrl(safeReturnUrl(target) ?? defaultTargetFor(session.roles));
       },
       error: (error: unknown) => {
         this.errorMessage.set(error instanceof ApiHttpError && error.status === 401

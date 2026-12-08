@@ -22,12 +22,14 @@ param(
     [switch]$DropAfter,
     [switch]$AllowRemote,
     [string]$HostName = '127.0.0.1',
-    [int]$Port = 5432,
+    [Parameter(Mandatory)][int]$Port,
     [string]$PgBin = 'C:\Program Files\PostgreSQL\18\bin'
 )
 $ErrorActionPreference = 'Stop'
 if ($TargetDatabase -notmatch '^[A-Za-z_][A-Za-z0-9_]*$') { throw 'Nom de base cible invalide.' }
+if ($TargetDatabase.Length -gt 63) { throw 'Le nom de base cible ne doit pas depasser 63 caracteres.' }
 if (-not $AllowRemote -and $HostName -notin '127.0.0.1', 'localhost', '::1') { throw 'Serveur non local : ajouter -AllowRemote après vérification.' }
+if ($Port -eq 5432) { throw 'Le port 5432 (instance principale) est interdit par la procédure. Utiliser une instance autorisée.' }
 if (-not (Test-Path $BackupFile)) { throw "Sauvegarde introuvable : $BackupFile" }
 
 $sumFile = "$BackupFile.sha256"
@@ -39,7 +41,7 @@ if (Test-Path $sumFile) {
 
 $env:PGCONNECT_TIMEOUT = '10'
 function Invoke-Psql([string]$db, [string]$sql) {
-    $out = & "$PgBin\psql.exe" -w -At -P pager=off -v ON_ERROR_STOP=1 -h $HostName -p $Port -U $User -d $db -c $sql
+    $out = $sql | & "$PgBin\psql.exe" -w -At -P pager=off -v ON_ERROR_STOP=1 -h $HostName -p $Port -U $User -d $db -f -
     if ($LASTEXITCODE -ne 0) { throw "psql a échoué ($db)." }
     $out
 }
@@ -47,7 +49,7 @@ function Invoke-Psql([string]$db, [string]$sql) {
 if (Invoke-Psql 'postgres' "select 1 from pg_database where datname = '$TargetDatabase'") {
     throw "La base '$TargetDatabase' existe déjà : elle ne sera pas écrasée."
 }
-Invoke-Psql 'postgres' "CREATE DATABASE $TargetDatabase" | Out-Null
+Invoke-Psql 'postgres' "CREATE DATABASE ""$TargetDatabase""" | Out-Null
 try {
     & "$PgBin\pg_restore.exe" -w --no-owner --no-privileges --exit-on-error -h $HostName -p $Port -U $User -d $TargetDatabase $BackupFile
     if ($LASTEXITCODE -ne 0) { throw "pg_restore a échoué (code $LASTEXITCODE)." }
@@ -66,5 +68,5 @@ try {
         Write-Host "Comptage identique sur $(@($tables).Count) tables."
     }
 } finally {
-    if ($DropAfter) { Invoke-Psql 'postgres' "DROP DATABASE IF EXISTS $TargetDatabase WITH (FORCE)" | Out-Null; Write-Host "Base $TargetDatabase supprimée." }
+    if ($DropAfter) { Invoke-Psql 'postgres' "DROP DATABASE IF EXISTS ""$TargetDatabase"" WITH (FORCE)" | Out-Null; Write-Host "Base $TargetDatabase supprimée." }
 }

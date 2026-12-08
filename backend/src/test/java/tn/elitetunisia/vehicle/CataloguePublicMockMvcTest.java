@@ -163,7 +163,7 @@ class CataloguePublicMockMvcTest {
 
     private String accessToken(String email) throws Exception {
         MvcResult result = mockMvc.perform(post("/api/auth/login").with(csrf()).contentType(MediaType.APPLICATION_JSON)
-                        .content(String.format("{\"email\":\"%s\",\"password\":\"%s\"}", email, TestProfileAdminSeeder.PASSWORD)))
+                        .content(String.format("{\"email\":\"%s\",\"password\":\"%s\"}", email, TestProfileAdminSeeder.password())))
                 .andExpect(status().isOk()).andReturn();
         return JsonPath.read(result.getResponse().getContentAsString(), "$.accessToken");
     }

@@ -21,7 +21,8 @@ import org.junit.jupiter.api.Test;
  * index partiel CAPTURED unique et préservation des paiements.
  *
  * <p>Activation : ELITE_A4_PG_TEST=true, ELITE_A4_PG_URL (jdbc:postgresql://127.0.0.1:15432/postgres),
- * ELITE_A4_PG_USER, ELITE_A4_PG_PASSWORD. Crée une base temporaire dédiée et la supprime à la fin.
+ * ELITE_A4_PG_USER, ELITE_A4_PG_PASSWORD. Crée une base temporaire dédiée et la supprime à la fin,
+ * sauf avec {@code -Delite.keepDatabases=true}.
  * Refuse tout hôte/port autre que 127.0.0.1|localhost:15432 et toute base réservée.
  *
  * <p>Chaque scénario s'exécute dans une transaction annulée (rollback) : aucune donnée ne persiste.
@@ -33,6 +34,7 @@ class PaymentQuotePostgresA4Test {
     private static final String MIGRATIONS = "filesystem:../database/migrations";
 
     private static String testDbName;
+    private static boolean databaseCreated;
     private static String jdbcUrl;
     private static String adminUrl;
     private static String user;
@@ -52,6 +54,7 @@ class PaymentQuotePostgresA4Test {
         try (Connection admin = DriverManager.getConnection(adminUrl, user, password);
                 Statement st = admin.createStatement()) {
             st.execute("CREATE DATABASE " + testDbName);
+            databaseCreated = true;
         }
         jdbcUrl = adminUrl.replaceFirst("/[^/?]*(\\?|$)", "/" + testDbName + "$1");
         assertTargetAllowed(jdbcUrl);
@@ -66,7 +69,11 @@ class PaymentQuotePostgresA4Test {
 
     @AfterAll
     static void tearDown() throws SQLException {
-        if (testDbName == null) {
+        if (!databaseCreated) {
+            return;
+        }
+        if (Boolean.getBoolean("elite.keepDatabases")) {
+            System.out.println("Base de test conservee : " + testDbName);
             return;
         }
         try (Connection admin = DriverManager.getConnection(adminUrl, user, password);

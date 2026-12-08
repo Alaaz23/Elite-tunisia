@@ -108,10 +108,30 @@ class InvoiceAccessControlTest {
     void staffWithoutInvoiceReadAndCustomersCannotUseTheAdministrationEndpoints() throws Exception {
         var owner = fixtures.createBooking(24);
         var invoice = invoiceFor(owner);
-        for (String path : new String[] { "/api/admin/invoices", "/api/admin/invoices/" + invoice.getId(), "/api/admin/invoices/" + invoice.getId() + "/pdf" }) {
+        for (String path : new String[] { "/api/admin/invoices", "/api/admin/invoices/" + invoice.getId(), "/api/admin/invoices/" + invoice.getId() + "/pdf", "/api/admin/invoices/" + invoice.getId() + "/events" }) {
             mvc.perform(get(path).with(admin("bookings:read", "bookings:manage"))).andExpect(status().isForbidden());
             mvc.perform(get(path).with(customer(owner.owner()))).andExpect(status().isForbidden());
         }
+    }
+
+    @Test
+    void adminInvoiceDetailExposesStatusDatesAndHistory() throws Exception {
+        var owner = fixtures.createBooking(24);
+        var invoice = invoiceFor(owner);
+        mvc.perform(get("/api/admin/invoices").with(admin("invoices:read")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].status").value("ISSUED"))
+                .andExpect(jsonPath("$.content[0].issuedAt").isNotEmpty());
+        mvc.perform(get("/api/admin/invoices/" + invoice.getId()).with(admin("invoices:read")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ISSUED"))
+                .andExpect(jsonPath("$.issuedAt").isNotEmpty());
+        mvc.perform(get("/api/admin/invoices/" + invoice.getId() + "/events").with(admin("invoices:read")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].action").value("CREATED"))
+                .andExpect(jsonPath("$[0].createdAt").isNotEmpty());
+        mvc.perform(get("/api/admin/invoices/" + UUID.randomUUID() + "/events").with(admin("invoices:read")))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("INVOICE_NOT_FOUND"));
     }
 
     @Test

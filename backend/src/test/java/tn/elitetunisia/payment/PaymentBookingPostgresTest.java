@@ -22,12 +22,13 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
- * Lot 6 sur PostgreSQL isolé (migrations V1 à V26) : un seul paiement CAPTURED par devis, statuts de paiement
+ * Lot 6 sur PostgreSQL isolé (migrations V1 à V36) : un seul paiement CAPTURED par devis, statuts de paiement
  * non capturés acceptés en plusieurs exemplaires, course à deux connexions, historique de paiement préservé
  * face à une suppression de devis, rollback des scénarios.
  *
  * <p>Activation : ELITE_A4_PG_TEST=true, ELITE_A4_PG_URL (jdbc:postgresql://127.0.0.1:15432/postgres),
- * ELITE_A4_PG_USER, ELITE_A4_PG_PASSWORD. Crée une base temporaire {@code et_a4_it_*} et la supprime.
+ * ELITE_A4_PG_USER, ELITE_A4_PG_PASSWORD. Crée une base temporaire {@code et_a4_it_*} et la supprime,
+ * sauf avec {@code -Delite.keepDatabases=true}.
  */
 class PaymentBookingPostgresTest {
 
@@ -36,6 +37,7 @@ class PaymentBookingPostgresTest {
     private static final String MIGRATIONS = "filesystem:../database/migrations";
 
     private static String testDbName;
+    private static boolean databaseCreated;
     private static String jdbcUrl;
     private static String adminUrl;
     private static String user;
@@ -55,6 +57,7 @@ class PaymentBookingPostgresTest {
         try (Connection admin = DriverManager.getConnection(adminUrl, user, password);
                 Statement st = admin.createStatement()) {
             st.execute("CREATE DATABASE " + testDbName);
+            databaseCreated = true;
         }
         jdbcUrl = adminUrl.replaceFirst("/[^/?]*(\\?|$)", "/" + testDbName + "$1");
         assertTargetAllowed(jdbcUrl);
@@ -68,7 +71,11 @@ class PaymentBookingPostgresTest {
 
     @AfterAll
     static void tearDown() throws SQLException {
-        if (testDbName == null) {
+        if (!databaseCreated) {
+            return;
+        }
+        if (Boolean.getBoolean("elite.keepDatabases")) {
+            System.out.println("Base de test conservee : " + testDbName);
             return;
         }
         try (Connection admin = DriverManager.getConnection(adminUrl, user, password);

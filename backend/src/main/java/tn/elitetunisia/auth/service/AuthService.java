@@ -132,7 +132,7 @@ public class AuthService {
         String refreshToken = newRefreshToken();
         refreshTokens.save(new RefreshTokenEntity(user, hash(refreshToken), familyId,
                 Instant.now().plus(refreshTokenDays, ChronoUnit.DAYS)));
-        AuthResponse response = new AuthResponse(tokens.createAccessToken(user.getEmail()),
+        AuthResponse response = new AuthResponse(tokens.createAccessToken(user.getId()),
             tokens.accessTokenSeconds(), user.getId(), user.getEmail(), user.getRoleKeys());
         return new LoginResult(response, refreshToken);
     }

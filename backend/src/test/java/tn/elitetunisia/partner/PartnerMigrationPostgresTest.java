@@ -22,12 +22,12 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
- * Tests lot 2, lot 3, lot 4 et lot 5 sur PostgreSQL isolé : chaîne Flyway V1 à V26, partenaires, rattachement véhicule
+ * Tests lot 2, lot 3, lot 4 et lot 5 sur PostgreSQL isolé : chaîne Flyway V1 à V36, partenaires, rattachement véhicule
  * et historique append-only des affectations, rôle PARTNER, garanties (chevauchement, durée, immuabilité, concurrence).
  *
  * <p>Activation : ELITE_A4_PG_TEST=true, ELITE_A4_PG_URL (jdbc:postgresql://127.0.0.1:15432/postgres),
  * ELITE_A4_PG_USER, ELITE_A4_PG_PASSWORD. Crée une base temporaire {@code et_a4_it_*} et la supprime.
- * Chaque scénario est annulé par rollback.
+ * Chaque scénario est annulé par rollback. {@code -Delite.keepDatabases=true} conserve la base.
  */
 class PartnerMigrationPostgresTest {
 
@@ -36,6 +36,7 @@ class PartnerMigrationPostgresTest {
     private static final String MIGRATIONS = "filesystem:../database/migrations";
 
     private static String testDbName;
+    private static boolean databaseCreated;
     private static String jdbcUrl;
     private static String adminUrl;
     private static String user;
@@ -55,6 +56,7 @@ class PartnerMigrationPostgresTest {
         try (Connection admin = DriverManager.getConnection(adminUrl, user, password);
                 Statement st = admin.createStatement()) {
             st.execute("CREATE DATABASE " + testDbName);
+            databaseCreated = true;
         }
         jdbcUrl = adminUrl.replaceFirst("/[^/?]*(\\?|$)", "/" + testDbName + "$1");
         assertTargetAllowed(jdbcUrl);
@@ -68,7 +70,11 @@ class PartnerMigrationPostgresTest {
 
     @AfterAll
     static void tearDown() throws SQLException {
-        if (testDbName == null) {
+        if (!databaseCreated) {
+            return;
+        }
+        if (Boolean.getBoolean("elite.keepDatabases")) {
+            System.out.println("Base de test conservee : " + testDbName);
             return;
         }
         try (Connection admin = DriverManager.getConnection(adminUrl, user, password);
@@ -92,10 +98,10 @@ class PartnerMigrationPostgresTest {
     }
 
     @Test
-    void allMigrationsV1ToV26AreSuccessful() throws SQLException {
+    void allMigrationsV1ToV36AreSuccessful() throws SQLException {
         try (Connection c = tx()) {
-            assertEquals(26, scalarInt(c, "select count(*) from flyway_schema_history where success"),
-                    "26 migrations réussies attendues");
+            assertEquals(36, scalarInt(c, "select count(*) from flyway_schema_history where success"),
+                    "36 migrations réussies attendues");
             c.rollback();
         }
     }

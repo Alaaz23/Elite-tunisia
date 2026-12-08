@@ -22,7 +22,8 @@ import tn.elitetunisia.employee.EmployeeRepository;
 @ConditionalOnProperty(prefix = "app.test-seed", name = "admin", havingValue = "true")
 public class TestProfileAdminSeeder implements ApplicationRunner {
     public static final String EMAIL = "superadmin@example.test";
-    public static final String PASSWORD = "Test-Admin-123!";
+    static final String PASSWORD_ENV = "TEST_ADMIN_PASSWORD";
+    private static final String GENERATED_PASSWORD = generatePassword();
 
     private final UserRepository users;
     private final RoleRepository roles;
@@ -44,10 +45,25 @@ public class TestProfileAdminSeeder implements ApplicationRunner {
     public void run(ApplicationArguments args) {
         seedRoleCatalog();
         if (users.existsByEmailIgnoreCase(EMAIL)) return;
-        UserEntity admin = new UserEntity(EMAIL, passwordEncoder.encode(PASSWORD));
+        UserEntity admin = new UserEntity(EMAIL, passwordEncoder.encode(password()));
         admin.addRole(roles.findById("SUPER_ADMIN").orElseThrow());
         admin = users.saveAndFlush(admin);
         employees.save(new EmployeeEntity(admin, "EMP-TEST-ADMIN", "Super administrateur", "Test", "Admin", "+216 20 000 000"));
+    }
+
+    /**
+     * Mot de passe du superadmin de test : valeur de {@value #PASSWORD_ENV} si définie,
+     * sinon mot de passe aléatoire propre à cette JVM (partagé avec les tests du même processus).
+     */
+    public static String password() {
+        String envPassword = System.getenv(PASSWORD_ENV);
+        return envPassword == null || envPassword.isBlank() ? GENERATED_PASSWORD : envPassword;
+    }
+
+    private static String generatePassword() {
+        byte[] bytes = new byte[24];
+        new java.security.SecureRandom().nextBytes(bytes);
+        return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes) + "Aa1!";
     }
 
     private void seedRoleCatalog() {
@@ -73,7 +89,9 @@ public class TestProfileAdminSeeder implements ApplicationRunner {
                 {"services:read", "Consulter le catalogue de services"}, {"services:manage", "Créer et gérer les services"},
                 {"partners:read", "Consulter les partenaires et leurs véhicules"},
                 {"partners:manage", "Créer et gérer les partenaires et les affectations de véhicules"},
-                {"billing:backfill", "Régulariser la facturation des réservations terminées"}
+                {"billing:backfill", "Régulariser la facturation des réservations terminées"},
+                {"reports:read", "Consulter les rapports et statistiques"},
+                {"payments:read", "Consulter les paiements (lecture seule)"}
         };
         for (String[] permission : permissionNames) {
             permissions.findById(permission[0]).orElseGet(() -> permissions.save(new PermissionEntity(permission[0], permission[1])));
@@ -94,6 +112,11 @@ public class TestProfileAdminSeeder implements ApplicationRunner {
             }
             if (roleKey.equals("MANAGER")) {
                 staffRole.addPermission(permissions.findById("customers:read").orElseThrow());
+                staffRole.addPermission(permissions.findById("reports:read").orElseThrow());
+            }
+            if (roleKey.equals("ACCOUNTANT")) {
+                staffRole.addPermission(permissions.findById("reports:read").orElseThrow());
+                staffRole.addPermission(permissions.findById("payments:read").orElseThrow());
             }
             for (String permission : java.util.List.of("vehicles:read", "brands:read", "categories:read", "services:read")) {
                 staffRole.addPermission(permissions.findById(permission).orElseThrow());

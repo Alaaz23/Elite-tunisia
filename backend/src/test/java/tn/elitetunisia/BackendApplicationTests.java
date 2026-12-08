@@ -57,6 +57,7 @@ class BackendApplicationTests {
     @Autowired private CustomerRepository customers;
     @Autowired private EmployeeRepository employees;
     @Autowired private PasswordEncoder passwordEncoder;
+    @Autowired private org.springframework.core.env.Environment environment;
 
     @Test
     void healthEndpointReturnsUp() throws Exception {
@@ -77,7 +78,7 @@ class BackendApplicationTests {
     void seededSuperAdminCanAuthenticate() throws Exception {
         mockMvc.perform(post("/api/auth/login").with(csrf()).contentType(MediaType.APPLICATION_JSON)
                         .content(login(tn.elitetunisia.common.config.TestProfileAdminSeeder.EMAIL,
-                            tn.elitetunisia.common.config.TestProfileAdminSeeder.PASSWORD)))
+                            tn.elitetunisia.common.config.TestProfileAdminSeeder.password())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.roles[0]").value("SUPER_ADMIN"));
     }
@@ -235,6 +236,72 @@ class BackendApplicationTests {
         }
 
         @Test
+        void oldAccessTokenCannotAuthenticateAsTheNewOwnerOfItsEmail() throws Exception {
+        createEmployee(mail("email-reuse-admin"), "SUPER_ADMIN");
+        String adminAccess = accessToken(mail("email-reuse-admin"));
+        UserEntity agent = createEmployee(mail("email-reuse-agent"), "AGENT");
+        String agentAccess = accessToken(mail("email-reuse-agent"));
+        mockMvc.perform(get("/api/admin/users").header("Authorization", bearer(agentAccess)))
+            .andExpect(status().isForbidden());
+
+        mockMvc.perform(put("/api/admin/users/{id}", agent.getId()).with(csrf())
+                .header("Authorization", bearer(adminAccess)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"firstName\":\"Agent\",\"lastName\":\"Renamed\",\"email\":\"" + mail("email-reuse-renamed") + "\",\"phone\":\"+216 20 123 456\",\"role\":\"AGENT\",\"jobTitle\":\"Agent\"}"))
+            .andExpect(status().isOk());
+        createEmployee(mail("email-reuse-agent"), "SUPER_ADMIN");
+
+        mockMvc.perform(get("/api/auth/me").header("Authorization", bearer(agentAccess)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(agent.getId().toString()))
+            .andExpect(jsonPath("$.email").value(mail("email-reuse-renamed")));
+        mockMvc.perform(get("/api/admin/users").header("Authorization", bearer(agentAccess)))
+            .andExpect(status().isForbidden());
+        }
+
+        @Test
+        void rejectsLegacyMissingMalformedAndUnknownAccountSubjects() throws Exception {
+        javax.crypto.SecretKey key = io.jsonwebtoken.security.Keys.hmacShaKeyFor(
+            environment.getRequiredProperty("app.security.jwt.secret").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        for (String subject : java.util.Arrays.asList(mail("legacy-subject"), null, "not-a-uuid", UUID.randomUUID().toString())) {
+            String token = io.jsonwebtoken.Jwts.builder().subject(subject)
+                .expiration(java.util.Date.from(Instant.now().plusSeconds(600))).signWith(key).compact();
+            mockMvc.perform(get("/api/auth/me").header("Authorization", bearer(token)))
+                .andExpect(status().isUnauthorized());
+        }
+        }
+
+        @Test
+        void existingAccessTokenUsesCurrentRolesAndRejectsAdministrativeDeactivation() throws Exception {
+        createEmployee(mail("session-admin"), "SUPER_ADMIN");
+        String adminAccess = accessToken(mail("session-admin"));
+        UserEntity employee = createEmployee(mail("session-employee"), "AGENT");
+        MvcResult loginResult = mockMvc.perform(post("/api/auth/login").with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(login(employee.getEmail(), PASSWORD)))
+            .andExpect(status().isOk()).andReturn();
+        String access = JsonPath.read(loginResult.getResponse().getContentAsString(), "$.accessToken");
+        String refresh = loginResult.getResponse().getCookie(REFRESH_COOKIE).getValue();
+        mockMvc.perform(get("/api/admin/users").header("Authorization", bearer(access)))
+            .andExpect(status().isForbidden());
+        for (String role : java.util.List.of("SUPER_ADMIN", "AGENT")) {
+            mockMvc.perform(put("/api/admin/users/{id}", employee.getId()).with(csrf())
+                    .header("Authorization", bearer(adminAccess)).contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"firstName\":\"Agent\",\"lastName\":\"Session\",\"email\":\"" + employee.getEmail() + "\",\"phone\":\"+216 20 123 456\",\"role\":\"" + role + "\",\"jobTitle\":\"Agent\"}"))
+                .andExpect(status().isOk());
+            mockMvc.perform(get("/api/admin/users").header("Authorization", bearer(access)))
+                .andExpect("SUPER_ADMIN".equals(role) ? status().isOk() : status().isForbidden());
+        }
+        mockMvc.perform(patch("/api/admin/users/{id}/status", employee.getId()).with(csrf())
+                .header("Authorization", bearer(adminAccess)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"enabled\":false}"))
+            .andExpect(status().isOk());
+        mockMvc.perform(get("/api/auth/me").header("Authorization", bearer(access)))
+            .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/auth/refresh").with(csrf()).cookie(new MockCookie(REFRESH_COOKIE, refresh)))
+            .andExpect(status().isUnauthorized());
+        org.junit.jupiter.api.Assertions.assertEquals(0,
+            jdbcTemplate.queryForObject("SELECT count(*) FROM refresh_tokens WHERE user_id = ? AND revoked_at IS NULL", Integer.class, employee.getId()));
+        }
+
+        @Test
         void catalogueCrudFiltersSortingPaginationAndCustomerAuthorization() throws Exception {
         String adminEmail = TestIdentities.email("catalogue-admin");
         createEmployee(adminEmail, "SUPER_ADMIN");
@@ -308,14 +375,8 @@ class BackendApplicationTests {
 
         mockMvc.perform(delete("/api/admin/vehicles/{id}", firstVehicle).with(csrf())
                 .header("Authorization", bearer(adminAccess)))
-            .andExpect(status().isNoContent());
+            .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("VEHICLE_HAS_MAINTENANCE_HISTORY"));
         mockMvc.perform(delete("/api/admin/vehicles/{id}", secondVehicle).with(csrf())
-                .header("Authorization", bearer(adminAccess)))
-            .andExpect(status().isNoContent());
-        mockMvc.perform(delete("/api/admin/brands/{id}", brandId).with(csrf())
-                .header("Authorization", bearer(adminAccess)))
-            .andExpect(status().isNoContent());
-        mockMvc.perform(delete("/api/admin/categories/{id}", categoryId).with(csrf())
                 .header("Authorization", bearer(adminAccess)))
             .andExpect(status().isNoContent());
         }

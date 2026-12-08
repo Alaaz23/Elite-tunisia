@@ -27,6 +27,6 @@ export class QuoteApiService {
   version(id:string,input:QuoteInput) { return this.http.post<Quote>(`${this.root}/api/admin/quotes/${id}/versions`,input); }
   adminAction(id:string,action:'send'|'cancel') { return this.http.post<Quote>(`${this.root}/api/admin/quotes/${id}/${action}`,{}); }
   customerAction(id:string,action:'accept'|'reject'|'request-change',message='') { return this.http.post<Quote>(`${this.root}/api/customer/quotes/${id}/${action}`,{message}); }
-  createPayment(quoteId:string, body:{ amount:number, method:string, idempotencyKey?:string }) { return this.http.post<{ id:string, status:string, transactionRef:string, amount:number }>(`${this.root}/api/customer/quotes/${quoteId}/payments`, body); }
+  createPayment(quoteId:string, body:{ amount:number, method:string, idempotencyKey:string }) { return this.http.post<{ id:string, status:string, transactionRef:string, amount:number }>(`${this.root}/api/customer/quotes/${quoteId}/payments`, body); }
 }
 export function quoteStatus(status:QuoteStatus):string { return ({DRAFT:'Brouillon',SENT:'Envoyé',ACCEPTED:'Accepté',REJECTED:'Refusé',EXPIRED:'Expiré',CANCELLED:'Annulé'})[status]; }

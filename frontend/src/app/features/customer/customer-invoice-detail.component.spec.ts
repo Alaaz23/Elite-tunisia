@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { BehaviorSubject } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
 import { errorInterceptor } from '../../core/interceptors/error.interceptor';
 import { ApiHttpError } from '../../core/models/api-http-error';
@@ -20,8 +20,10 @@ const invoice: InvoiceDetail = {
 
 describe('CustomerInvoiceDetailComponent', () => {
   let http: HttpTestingController;
+  let params: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
 
   beforeEach(async () => {
+    params = new BehaviorSubject(convertToParamMap({ id: 'invoice-1' }));
     await TestBed.configureTestingModule({
       imports: [CustomerInvoiceDetailComponent],
       providers: [
@@ -29,7 +31,7 @@ describe('CustomerInvoiceDetailComponent', () => {
         provideHttpClientTesting(),
         provideRouter([]),
         { provide: AuthService, useValue: { refreshSession: vi.fn(), clearSession: vi.fn() } },
-        { provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ id: 'invoice-1' })) } },
+        { provide: ActivatedRoute, useValue: { paramMap: params } },
       ],
     }).compileComponents();
     http = TestBed.inject(HttpTestingController);
@@ -64,6 +66,28 @@ describe('CustomerInvoiceDetailComponent', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).toContain('introuvable ou ne vous est pas accessible');
     expect(fixture.nativeElement.textContent).not.toContain('FAC-2090-000001');
+  });
+
+  it('keeps the current invoice when an old route response arrives last', () => {
+    const fixture = create();
+    const oldRequest = http.expectOne('/api/invoices/invoice-1');
+    params.next(convertToParamMap({ id: 'invoice-2' }));
+    http.expectOne('/api/invoices/invoice-2').flush({ ...invoice, id: 'invoice-2', reference: 'FAC-NEW' });
+    oldRequest.flush(invoice);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('FAC-NEW');
+    expect(fixture.nativeElement.textContent).not.toContain(invoice.reference);
+  });
+
+  it('ignores a late error from a previous invoice route', () => {
+    const fixture = create();
+    const oldRequest = http.expectOne('/api/invoices/invoice-1');
+    params.next(convertToParamMap({ id: 'invoice-2' }));
+    http.expectOne('/api/invoices/invoice-2').flush({ ...invoice, id: 'invoice-2', reference: 'FAC-NEW' });
+    oldRequest.flush({}, { status: 404, statusText: 'Not Found' });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('FAC-NEW');
+    expect(fixture.nativeElement.querySelector('[role="alert"]')).toBeNull();
   });
 
   it('shows an access message when the backend refuses the invoice', () => {
@@ -106,6 +130,27 @@ describe('CustomerInvoiceDetailComponent', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).toContain('Le PDF n’a pas pu être téléchargé');
     expect(fixture.nativeElement.textContent).toContain('FAC-2090-000001');
+  });
+
+  it('cancels the old PDF and resets download state when the invoice route changes', () => {
+    const fixture = create();
+    http.expectOne('/api/invoices/invoice-1').flush(invoice);
+    fixture.detectChanges();
+    fixture.componentInstance['download']();
+    const oldPdf = http.expectOne('/api/invoices/invoice-1/pdf');
+    params.next(convertToParamMap({ id: 'invoice-2' }));
+    expect(oldPdf.cancelled).toBe(true);
+    http.expectOne('/api/invoices/invoice-2').flush({ ...invoice, id: 'invoice-2', reference: 'FAC-NEW' });
+    fixture.detectChanges();
+    expect(fixture.componentInstance['downloading']()).toBe(false);
+    expect(fixture.componentInstance['downloadError']()).toBe('');
+    expect((fixture.nativeElement.querySelector('button') as HTMLButtonElement).disabled).toBe(false);
+    fixture.componentInstance['download']();
+    fixture.componentInstance['download']();
+    http.expectOne('/api/invoices/invoice-2/pdf').flush(null, { status: 200, statusText: 'OK' });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('FAC-NEW');
+    expect(fixture.componentInstance['downloadError']()).toContain('Le PDF n’a pas pu être téléchargé');
   });
 });
 

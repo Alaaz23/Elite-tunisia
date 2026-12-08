@@ -21,7 +21,7 @@ import { apiErrorMessage, guaranteeFormErrors, toGuaranteeRequest } from '../par
       </form>
 
       @if (loading()) { <p role="status">Chargement des garanties…</p> }
-      @if (!loading() && guarantees().length === 0) { <p class="empty-state">Aucune garantie à afficher.</p> }
+      @if (!loading() && !error() && guarantees().length === 0) { <p class="empty-state">Aucune garantie à afficher.</p> }
       @if (guarantees().length > 0) {
         <div class="table-wrap"><table><thead><tr><th>Véhicule</th><th>Partenaire</th><th>Période</th><th>Statut</th><th>Motif</th>@if (canManage()) {<th><span class="sr-only">Actions</span></th>}</tr></thead><tbody>
           @for (guarantee of guarantees(); track guarantee.id) {
@@ -96,6 +96,7 @@ export class AdminGuaranteesComponent implements OnInit {
   protected readonly page = signal(0);
   protected readonly totalPages = signal(0);
   protected readonly filterVehicleId = signal<string | null>(null);
+  private latestRequest = 0;
 
   protected readonly filterForm = this.builder.group({ vehicleId: [''] });
   protected readonly form = this.builder.group({ vehicleId: [''], startsAt: [''], endsAt: [''], reason: [''] });
@@ -105,19 +106,20 @@ export class AdminGuaranteesComponent implements OnInit {
   }
 
   protected load(page: number): void {
+    const requestId = ++this.latestRequest;
     const vehicleId = this.filterVehicleId();
     this.loading.set(true);
     this.error.set('');
     if (vehicleId) {
       this.api.getVehicleGuarantees(vehicleId).subscribe({
-        next: (items) => this.showItems(items, 0, 1),
-        error: (error: unknown) => this.showError(error),
+        next: (items) => { if (requestId === this.latestRequest) this.showItems(items, 0, 1); },
+        error: (error: unknown) => { if (requestId === this.latestRequest) this.showError(error); },
       });
       return;
     }
     this.api.listGuarantees(page).subscribe({
-      next: (result) => this.showItems(result.content, result.page, result.totalPages),
-      error: (error: unknown) => this.showError(error),
+      next: (result) => { if (requestId === this.latestRequest) this.showItems(result.content, result.page, result.totalPages); },
+      error: (error: unknown) => { if (requestId === this.latestRequest) this.showError(error); },
     });
   }
 
@@ -180,6 +182,8 @@ export class AdminGuaranteesComponent implements OnInit {
 
   private showError(error: unknown): void {
     this.guarantees.set([]);
+    this.page.set(0);
+    this.totalPages.set(0);
     this.error.set(apiErrorMessage(error, 'Impossible de charger les garanties.'));
     this.loading.set(false);
   }

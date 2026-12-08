@@ -111,6 +111,10 @@ public class InvoiceService {
     }
     public org.springframework.data.domain.Page<InvoiceEntity> adminList(org.springframework.data.domain.Pageable pageable) { return invoices.findAll(pageable); }
     public InvoiceEntity adminGet(UUID id) { return invoices.findWithLinesById(id).orElseThrow(() -> tn.elitetunisia.common.exception.DomainException.notFound("INVOICE_NOT_FOUND")); }
+    public java.util.List<InvoiceEventEntity> adminEvents(UUID id) {
+        adminGet(id);
+        return events.findByInvoiceIdOrderByCreatedAtAsc(id);
+    }
 
     @Transactional
     public void attachPayment(UUID invoiceId, UUID paymentId) {

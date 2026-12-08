@@ -48,6 +48,9 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
         "STORAGE_LOCAL_PATH=target/prod-profile-check-uploads" })
 @AutoConfigureMockMvc
 class ProductionProfileHardeningTest {
+    // Ces tests couvrent HTTP/CSRF, pas les paiements ; aucun simulateur ne doit etre charge en prod.
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    tn.elitetunisia.payment.provider.PaymentProvider paymentProvider;
     @Autowired MockMvc mvc;
     @org.springframework.boot.test.web.server.LocalServerPort int port;
 

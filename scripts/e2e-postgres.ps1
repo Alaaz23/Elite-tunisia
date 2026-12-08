@@ -4,7 +4,8 @@
   Rejoue les scénarios Playwright sur PostgreSQL avec des migrations Flyway réelles, dans une base jetable.
 
 .DESCRIPTION
-  - N'accepte que le cluster de test isolé 127.0.0.1:15432 (utilisateur et_test). Le port 5432 n'est jamais utilisé.
+  - N'accepte que le cluster de test isolé 127.0.0.1:15432 (rôle -TestRole, par défaut et_test, aligné sur la CI et
+    sur les journaux du cluster). Le port 5432 n'est jamais utilisé.
   - Crée la base jetable et_e2e_db (supprimée à la fin), laisse Flyway appliquer V1..dernière (profil dev, Hibernate validate).
   - Aucun seeder : le compte super administrateur est créé explicitement en SQL, avec un mot de passe aléatoire
     gardé en mémoire (jamais écrit sur disque ni affiché).
@@ -20,7 +21,8 @@
 param(
     [string]$Spec = '',
     [int]$Workers = 0,
-    [string]$ClusterRoot = (Join-Path $env:LOCALAPPDATA 'EliteTunisiaTools\pg-test-cluster'),
+    [string]$TestRole = 'et_test',
+    [string]$PasswordFile = (Join-Path $env:USERPROFILE '.elite-test-pg\et_test.pw'),
     [string]$PgBin = 'C:\Program Files\PostgreSQL\18\bin',
     [string]$Jdk = 'C:\Program Files\Eclipse Adoptium\jdk-21.0.2.13-hotspot',
     [string]$NodeHome = (Join-Path $env:LOCALAPPDATA 'EliteTunisiaTools\node-v26.12.1-win-x64'),
@@ -47,28 +49,35 @@ function Stop-Tree($proc) {
 function Invoke-Psql([string]$database, [string[]]$arguments) {
     # client_min_messages=warning : le NOTICE « base inexistante » de DROP IF EXISTS ne doit pas être traité comme une erreur par PowerShell.
     $env:PGPASSWORD = $script:pgPassword; $env:PGCONNECT_TIMEOUT = '10'; $env:PGOPTIONS = '-c client_min_messages=warning'
-    try { & "$PgBin\psql.exe" -w -P pager=off -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 15432 -U et_test -d $database @arguments }
+    try { & "$PgBin\psql.exe" -w -P pager=off -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 15432 -U $TestRole -d $database @arguments }
     finally { Remove-Item Env:\PGPASSWORD, Env:\PGOPTIONS -ErrorAction SilentlyContinue }
     if ($LASTEXITCODE -ne 0) { throw "psql a échoué ($database)." }
 }
 
-if (-not (Test-Path "$ClusterRoot\pgpass.local")) { throw "Cluster de test introuvable : $ClusterRoot (voir docs/start-local.md)." }
+if (-not (Test-Path $PasswordFile)) { throw "Fichier de mot de passe du role de test introuvable : $PasswordFile" }
 if (-not (Test-Port 15432)) { throw 'Le cluster PostgreSQL de test ne répond pas sur 127.0.0.1:15432.' }
 foreach ($p in 8080, 4200) { if (Test-Port $p) { throw "Le port $p est déjà occupé ; l'identifier avant de continuer." } }
-$script:pgPassword = [IO.File]::ReadAllText("$ClusterRoot\pgpass.local")
+$script:pgPassword = [IO.File]::ReadAllText($PasswordFile).Trim()
 
 $identity = Invoke-Psql 'postgres' @('-At', '-c', "select inet_server_port() || '|' || current_user")
-if ($identity -ne '15432|et_test') { throw "Identité inattendue du serveur : $identity" }
+if ($identity -ne "15432|$TestRole") { throw "Identité inattendue du serveur : $identity" }
 
 $adminEmail = 'e2e.admin@example.test'
 $adminPassword = New-RandomSecret 18
 $exit = 1
 try {
-    Invoke-Psql 'postgres' @('-c', "DROP DATABASE IF EXISTS $dbName WITH (FORCE)", '-c', "CREATE DATABASE $dbName")
+    # Le rôle de test n'a pas forcément CREATEDB : la base temporaire est créée par l'administrateur (propriétaire $TestRole).
+    # Le script réinitialise seulement son schéma public ; il ne supprime jamais de base.
+    if ($dbName -ne 'et_e2e_db') { throw "Base temporaire non autorisée : $dbName" }
+    $env:PGPASSWORD = $script:pgPassword
+    $owner = & "$PgBin\psql.exe" -w -At -h 127.0.0.1 -p 15432 -U $TestRole -d postgres -c "select coalesce((select pg_get_userbyid(datdba) from pg_database where datname='$dbName'),'')"
+    Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
+    if ($owner -ne $TestRole) { throw "La base $dbName doit exister et appartenir à $TestRole. Commande administrateur : CREATE DATABASE $dbName OWNER $TestRole;" }
+    Invoke-Psql $dbName @('-c', 'DROP SCHEMA IF EXISTS public CASCADE', '-c', 'CREATE SCHEMA public')
 
     $env:JAVA_HOME = $Jdk; $env:Path = "$Jdk\bin;$NodeHome;$env:Path"
     $env:DATABASE_URL = "jdbc:postgresql://127.0.0.1:15432/$dbName"
-    $env:DATABASE_USERNAME = 'et_test'; $env:DATABASE_PASSWORD = $script:pgPassword
+    $env:DATABASE_USERNAME = $TestRole; $env:DATABASE_PASSWORD = $script:pgPassword
     $env:JWT_SECRET = New-RandomSecret 48
     $env:SERVER_PORT = '8080'
     $env:SPRING_PROFILES_ACTIVE = 'dev'
@@ -99,7 +108,7 @@ INSERT INTO employees (id, employee_number, job_title, first_name, last_name, ph
 SELECT id, 'EMP-E2E-ADMIN', 'Super administrateur', 'E2E', 'Admin', '+216 20 000 000' FROM u;
 '@
     $env:PGPASSWORD = $script:pgPassword
-    $sql | & "$PgBin\psql.exe" -w -q -v ON_ERROR_STOP=1 -v "admin_email=$adminEmail" -v "admin_pw=$adminPassword" -h 127.0.0.1 -p 15432 -U et_test -d $dbName | Out-Null
+    $sql | & "$PgBin\psql.exe" -w -q -v ON_ERROR_STOP=1 -v "admin_email=$adminEmail" -v "admin_pw=$adminPassword" -h 127.0.0.1 -p 15432 -U $TestRole -d $dbName | Out-Null
     $psqlExit = $LASTEXITCODE
     Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
     if ($psqlExit -ne 0) { throw 'Création du compte administrateur E2E impossible.' }
@@ -140,7 +149,7 @@ if ($Spec) { $e2eArgs += "e2e/$Spec" }
     Stop-Tree $front; Stop-Tree $backend
     Stop-Listener 4200; Stop-Listener 8080
     Start-Sleep -Seconds 3
-    try { Invoke-Psql 'postgres' @('-c', "DROP DATABASE IF EXISTS $dbName WITH (FORCE)") } catch { Write-Warning "Base $dbName non supprimée : $($_.Exception.Message)" }
+    try { Invoke-Psql $dbName @('-c', 'DROP SCHEMA IF EXISTS public CASCADE', '-c', 'CREATE SCHEMA public') } catch { Write-Warning "Base $dbName non supprimée : $($_.Exception.Message)" }
     Write-Host "Journaux et rapports : $logDir"
 }
 exit $exit

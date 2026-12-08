@@ -1,7 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { ActivatedRoute, provideRouter, Router } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
+import { BehaviorSubject } from 'rxjs';
 import { FormGroup } from '@angular/forms';
 import { AuthService } from '../../core/auth/auth.service';
 import { errorInterceptor } from '../../core/interceptors/error.interceptor';
@@ -13,12 +14,76 @@ const quote:Quote={id:'quote-1',reference:'DEV-2090-000001',bookingId:'booking-1
 const booking={id:'booking-1',reference:'ET-2090-000001',customerName:'Client Test',vehicleName:'Touring',startDateTime:quote.startDateTime,endDateTime:quote.endDateTime,pickupLocation:'Tunis',dropoffLocation:'Tunis',businessTimeZone:'Africa/Tunis',currency:'TND'};
 describe('Quotes frontend',()=>{
   let http:HttpTestingController;
-  beforeEach(async()=>{await TestBed.configureTestingModule({imports:[QuotesListComponent,QuoteDetailComponent,QuoteEditorComponent],providers:[provideHttpClient(withInterceptors([errorInterceptor])),provideHttpClientTesting(),provideRouter([]),{provide:AuthService,useValue:{hasAnyRole:()=>true}},{provide:ActivatedRoute,useValue:{snapshot:{data:{},paramMap:new Map([['id','quote-1']]),queryParamMap:new Map([['booking','booking-1']])}}}]}).compileComponents();http=TestBed.inject(HttpTestingController);});
+  let params:BehaviorSubject<ReturnType<typeof convertToParamMap>>;
+  beforeEach(async()=>{params=new BehaviorSubject(convertToParamMap({id:'quote-1'}));await TestBed.configureTestingModule({imports:[QuotesListComponent,QuoteDetailComponent,QuoteEditorComponent],providers:[provideHttpClient(withInterceptors([errorInterceptor])),provideHttpClientTesting(),provideRouter([]),{provide:AuthService,useValue:{hasAnyRole:()=>true}},{provide:ActivatedRoute,useValue:{paramMap:params,snapshot:{data:{},paramMap:new Map([['id','quote-1']]),queryParamMap:new Map([['booking','booking-1']])}}}]}).compileComponents();http=TestBed.inject(HttpTestingController);});
   afterEach(()=>{http.verify();vi.restoreAllMocks();});
+  it('keeps the latest quote search and ignores an older failure',()=>{
+    const fixture=TestBed.createComponent(QuotesListComponent);fixture.detectChanges();
+    http.expectOne('/api/bookings/policy').flush({businessTimeZone:'Africa/Tunis'});
+    const oldRequest=http.expectOne(r=>r.url==='/api/customer/quotes');
+    fixture.componentInstance['search']();
+    http.expectOne(r=>r.url==='/api/customer/quotes').flush({content:[quote],totalElements:26,totalPages:2});
+    oldRequest.flush({},{status:500,statusText:'Error'});fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain(quote.reference);
+    expect(fixture.nativeElement.querySelector('[role="alert"]')).toBeNull();
+    fixture.componentInstance['search']();
+    http.expectOne(r=>r.url==='/api/customer/quotes').flush({},{status:503,statusText:'Unavailable'});fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain(quote.reference);
+    expect(fixture.nativeElement.textContent).toContain('0 propositions');
+    expect(fixture.nativeElement.querySelector('.pagination')).toBeNull();
+  });
+  it('does not restore an older quote search after invalid date filters',()=>{
+    const fixture=TestBed.createComponent(QuotesListComponent);fixture.detectChanges();
+    http.expectOne('/api/bookings/policy').flush({businessTimeZone:'Africa/Tunis'});
+    const oldRequest=http.expectOne(r=>r.url==='/api/customer/quotes');
+    fixture.componentInstance['form'].patchValue({date:'not-a-date'});
+    fixture.componentInstance['search']();
+    oldRequest.flush({content:[quote],totalElements:26,totalPages:2});fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain(quote.reference);
+    expect(fixture.nativeElement.textContent).toContain('Dates de filtre invalides.');
+    expect(fixture.nativeElement.querySelector('[role="status"]')).toBeNull();
+  });
   it('shows loading, empty state and paginated quote list',()=>{const fixture=TestBed.createComponent(QuotesListComponent);fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('Chargement');http.expectOne('/api/bookings/policy').flush({businessTimeZone:'Africa/Tunis'});http.expectOne(request=>request.url==='/api/customer/quotes').flush({content:[],totalElements:0,totalPages:0});fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('Aucun devis');(fixture.componentInstance as unknown as {search():void}).search();http.expectOne(request=>request.url==='/api/customer/quotes').flush({content:[quote],totalElements:26,totalPages:2});fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain(quote.reference);expect(fixture.nativeElement.querySelector('.pagination')).toBeTruthy();});
   it('shows list error without simulated data',()=>{const fixture=TestBed.createComponent(QuotesListComponent);fixture.detectChanges();http.expectOne('/api/bookings/policy').flush({businessTimeZone:'Africa/Tunis'});http.expectOne(request=>request.url==='/api/customer/quotes').flush({},{status:500,statusText:'Error'});fixture.detectChanges();expect(fixture.nativeElement.querySelector('[role="alert"]')).toBeTruthy();expect(fixture.nativeElement.textContent).not.toContain(quote.reference);});
   it('refuses a date filter explicitly when the business time zone is unavailable',()=>{const fixture=TestBed.createComponent(QuotesListComponent);fixture.detectChanges();http.expectOne('/api/bookings/policy').flush({},{status:500,statusText:'Error'});http.expectOne(request=>request.url==='/api/customer/quotes').flush({content:[],totalElements:0,totalPages:0});const component=fixture.componentInstance as unknown as {form:FormGroup;search():void};component.form.patchValue({validUntil:'2089-12-31T10:00'});component.search();http.expectNone(request=>request.url==='/api/customer/quotes'&&request.params.has('validUntil'));fixture.detectChanges();expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).toContain('Fuseau horaire métier indisponible');});
   function detail(value:Quote=quote){const fixture=TestBed.createComponent(QuoteDetailComponent);fixture.detectChanges();http.expectOne('/api/customer/quotes/quote-1').flush(value);fixture.detectChanges();return fixture;}
+  it('keeps the latest quote when a previous route response arrives last',()=>{
+    const fixture=TestBed.createComponent(QuoteDetailComponent);fixture.detectChanges();
+    const oldRequest=http.expectOne('/api/customer/quotes/quote-1');
+    params.next(convertToParamMap({id:'quote-2'}));
+    http.expectOne('/api/customer/quotes/quote-2').flush({...quote,id:'quote-2',reference:'DEV-CURRENT'});
+    oldRequest.flush(quote);fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('DEV-CURRENT');
+    expect(fixture.nativeElement.textContent).not.toContain(quote.reference);
+  });
+  it('keeps an uncertain payment locked across quote navigation without affecting another quote',()=>{
+    const fixture=detail({...quote,status:'ACCEPTED'});
+    fixture.componentInstance['pay']();
+    const payment=http.expectOne('/api/customer/quotes/quote-1/payments');
+    params.next(convertToParamMap({id:'quote-2'}));
+    http.expectOne('/api/customer/quotes/quote-2').flush({...quote,id:'quote-2',reference:'DEV-CURRENT',status:'ACCEPTED'});
+    payment.flush({id:'payment-1',status:'UNKNOWN',amount:490});fixture.detectChanges();
+    expect((fixture.nativeElement.querySelector('.payment button') as HTMLButtonElement).disabled).toBe(false);
+    expect(fixture.nativeElement.textContent).not.toContain('Ne relancez pas le paiement.');
+    params.next(convertToParamMap({id:'quote-1'}));
+    http.expectOne('/api/customer/quotes/quote-1').flush({...quote,status:'ACCEPTED'});fixture.detectChanges();
+    expect((fixture.nativeElement.querySelector('.payment button') as HTMLButtonElement).disabled).toBe(true);
+    fixture.componentInstance['pay']();
+    http.expectNone('/api/customer/quotes/quote-1/payments');
+  });
+  it('restores a captured payment that resolves while its quote is reloading',()=>{
+    const fixture=detail({...quote,status:'ACCEPTED'});
+    fixture.componentInstance['pay']();
+    const payment=http.expectOne('/api/customer/quotes/quote-1/payments');
+    params.next(convertToParamMap({id:'quote-2'}));
+    http.expectOne('/api/customer/quotes/quote-2').flush({...quote,id:'quote-2',status:'ACCEPTED'});
+    params.next(convertToParamMap({id:'quote-1'}));
+    payment.flush({id:'payment-1',status:'CAPTURED',transactionRef:'SIM-1',amount:490});
+    http.expectOne('/api/customer/quotes/quote-1').flush({...quote,status:'ACCEPTED'});fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.payment')?.textContent).toContain('Paiement réussi.');
+    expect(fixture.nativeElement.querySelector('.payment')?.textContent).not.toContain('Paiement en cours...');
+    expect((fixture.nativeElement.querySelector('.payment button') as HTMLButtonElement).disabled).toBe(true);
+  });
   it('displays persisted amounts and accepts without sending any price',()=>{const fixture=detail();expect(fixture.nativeElement.querySelector('.total').textContent).toContain('490');(fixture.componentInstance as unknown as {customerAction(action:string):void}).customerAction('accept');const response=http.expectOne('/api/customer/quotes/quote-1/accept');expect(response.request.body).toEqual({message:''});response.flush({...quote,status:'ACCEPTED'});fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('Accepté');expect(fixture.nativeElement.textContent).not.toContain('Accepter le devis');});
   it('rejects through the customer endpoint',()=>{const fixture=detail();(fixture.componentInstance as unknown as {customerAction(action:string):void}).customerAction('reject');http.expectOne('/api/customer/quotes/quote-1/reject').flush({...quote,status:'REJECTED'});fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('Refusé');});
   it('records a change request without editing totals',()=>{const fixture=detail();(fixture.componentInstance as unknown as {customerAction(action:string):void}).customerAction('request-change');http.expectOne('/api/customer/quotes/quote-1/request-change').flush(quote);fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('demande de modification est enregistrée');expect(fixture.nativeElement.querySelector('.total').textContent).toContain('490');});
@@ -30,6 +95,28 @@ describe('Quotes frontend',()=>{
   it('updates a draft through its existing identifier',()=>{const fixture=editor({...quote,status:'DRAFT'});(fixture.componentInstance as unknown as {save():void}).save();const response=http.expectOne('/api/admin/quotes/quote-1');expect(response.request.method).toBe('PUT');response.flush({...quote,status:'DRAFT'});});
   it('records a simulated payment and says the booking still awaits agency validation',()=>{const fixture=detail({...quote,status:'ACCEPTED'});const pay=()=>fixture.nativeElement.querySelector('.payment button') as HTMLButtonElement;pay().click();const request=http.expectOne('/api/customer/quotes/quote-1/payments');expect(request.request.body).toEqual({amount:490,method:'CARD',idempotencyKey:expect.any(String)});request.flush({id:'payment-1',status:'CAPTURED',transactionRef:'SIM-1',amount:490});fixture.detectChanges();const text=fixture.nativeElement.textContent;expect(text).toContain('Paiement enregistré');expect(text).toContain('en attente de validation par l’agence');expect(text).not.toContain('Réservation confirmée');expect(pay().disabled).toBe(true);});
   it('keeps payment locked after a network error and sends no second request',()=>{const fixture=detail({...quote,status:'ACCEPTED'});const pay=()=>fixture.nativeElement.querySelector('.payment button') as HTMLButtonElement;pay().click();const first=http.expectOne('/api/customer/quotes/quote-1/payments');first.error(new ProgressEvent('error'));fixture.detectChanges();expect(pay().disabled).toBe(true);pay().click();http.expectNone('/api/customer/quotes/quote-1/payments');});
+  it.each([408,500,502,503,504])('does not offer another payment after an ambiguous HTTP %s response',status=>{
+    const fixture=detail({...quote,status:'ACCEPTED'});
+    const button=fixture.nativeElement.querySelector('.payment button') as HTMLButtonElement;
+    button.click();
+    http.expectOne('/api/customer/quotes/quote-1/payments').flush({detail:'Payment outcome unavailable'},{status,statusText:'Payment error'});
+    fixture.detectChanges();
+    expect(button.disabled).toBe(true);
+    expect(fixture.nativeElement.textContent).toContain('Ne relancez pas le paiement.');
+    button.click();
+    http.expectNone('/api/customer/quotes/quote-1/payments');
+  });
+  it.each(['UNKNOWN','MANUAL_REVIEW'])('keeps an unresolved %s payment locked for reconciliation',status=>{
+    const fixture=detail({...quote,status:'ACCEPTED'});
+    const button=fixture.nativeElement.querySelector('.payment button') as HTMLButtonElement;
+    button.click();
+    http.expectOne('/api/customer/quotes/quote-1/payments').flush({id:'payment-unknown',status,amount:490});
+    fixture.detectChanges();
+    expect(button.disabled).toBe(true);
+    expect(fixture.nativeElement.textContent).toContain('Ne relancez pas le paiement.');
+    button.click();
+    http.expectNone('/api/customer/quotes/quote-1/payments');
+  });
     it('does not send a second payment while one is in progress on screen',()=>{const fixture=detail({...quote,status:'ACCEPTED'});(fixture.nativeElement.querySelector('.payment button') as HTMLButtonElement).click();(fixture.componentInstance as unknown as {pay():void}).pay();const request=http.expectOne('/api/customer/quotes/quote-1/payments');request.flush({id:'payment-1',status:'CAPTURED',transactionRef:'SIM-1',amount:490});fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('Paiement enregistré');});
     it('shows a refused payment and lets the customer try again',()=>{const fixture=detail({...quote,status:'ACCEPTED'});(fixture.nativeElement.querySelector('.payment button') as HTMLButtonElement).click();http.expectOne('/api/customer/quotes/quote-1/payments').flush({id:'payment-2',status:'FAILED',transactionRef:'SIM-2',amount:490});fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('Échec du paiement.');expect((fixture.nativeElement.querySelector('.payment button') as HTMLButtonElement).disabled).toBe(false);});
     it('keeps the button locked and asks not to retry when a payment is already in progress',()=>{const fixture=detail({...quote,status:'ACCEPTED'});(fixture.nativeElement.querySelector('.payment button') as HTMLButtonElement).click();http.expectOne('/api/customer/quotes/quote-1/payments').flush({detail:'Un paiement de ce devis est deja en cours de traitement.',code:'PAYMENT_IN_PROGRESS'},{status:409,statusText:'Conflict'});fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('Ne relancez pas le paiement.');expect((fixture.nativeElement.querySelector('.payment button') as HTMLButtonElement).disabled).toBe(true);});

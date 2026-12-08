@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -39,7 +40,8 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
  * jusqu'à la dernière version et compare le résultat à l'attendu documenté.
  *
  * Garde-fous : uniquement le cluster de test 127.0.0.1:15432 (même contrôle que PostgresTestHelper) ;
- * seules des bases préfixées {@value #PREFIX} sont créées puis supprimées.
+ * seules les bases uniques créées par cette exécution peuvent être supprimées.
+ * {@code -Delite.keepDatabases=true} les conserve pour inspection sans aucun DROP.
  */
 @EnabledIfEnvironmentVariable(named = "ELITE_POSTGRES_TEST", matches = "true")
 @Tag("postgres")
@@ -47,8 +49,9 @@ class MigrationWithExistingDataIT {
     private static final Pattern ALLOWED_URL =
             Pattern.compile("jdbc:postgresql://(localhost|127\\.0\\.0\\.1):15432/postgres(?:\\?.*)?");
     private static final java.util.Set<String> ALLOWED_USERS = java.util.Set.of("et_test", "elite_a4_tester");
-    private static final String PREFIX = "et_mig_";
-    private static final int LATEST = 26;
+    private static final String PREFIX = "et_mig_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12) + "_";
+    private static final Set<String> CREATED_DATABASES = new TreeSet<>();
+    private static final int LATEST = 36;
     private static final int[] TEMPLATE_VERSIONS = {1, 3, 4, 5, 13, 15, 16, 18, 19};
     private static final List<String> REPORT = new ArrayList<>();
 
@@ -75,7 +78,7 @@ class MigrationWithExistingDataIT {
         }
         for (int version : TEMPLATE_VERSIONS) {
             String template = templateName(version);
-            recreate(template, null);
+            create(template, null);
             flyway(template, String.valueOf(version)).migrate();
         }
     }
@@ -181,7 +184,7 @@ class MigrationWithExistingDataIT {
 
     private void run(Scenario sc) throws Exception {
         String db = PREFIX + sc.name().replace('-', '_');
-        recreate(db, sc.templateVersion() == 0 ? null : templateName(sc.templateVersion()));
+        create(db, sc.templateVersion() == 0 ? null : templateName(sc.templateVersion()));
         try {
             for (String seed : sc.seeds()) {
                 try (Connection c = connect(db); Statement st = c.createStatement()) {
@@ -236,7 +239,7 @@ class MigrationWithExistingDataIT {
     @org.junit.jupiter.api.Test
     void permissionsFromMigrationsMatchWhatTheCodeRequires() throws Exception {
         String db = PREFIX + "permission_matrix";
-        recreate(db, null);
+        create(db, null);
         try {
             flyway(db, "latest").migrate();
             Set<String> permissions = column(db, "SELECT permission_key FROM permissions");
@@ -347,15 +350,30 @@ class MigrationWithExistingDataIT {
 
     private static void drop(String db) throws SQLException {
         requireOwned(db);
+        if (!CREATED_DATABASES.contains(db)) {
+            return;
+        }
+        if (Boolean.getBoolean("elite.keepDatabases")) {
+            System.out.println("Base de test conservee : " + db);
+            return;
+        }
         try (Connection admin = connect("postgres"); Statement st = admin.createStatement()) {
-            st.execute("DROP DATABASE IF EXISTS " + db + " WITH (FORCE)");
+            st.execute("DROP DATABASE " + db);
+            CREATED_DATABASES.remove(db);
         }
     }
 
-    private static void recreate(String db, String template) throws SQLException {
-        drop(db);
+    private static void create(String db, String template) throws SQLException {
+        requireOwned(db);
+        if (template != null) {
+            requireOwned(template);
+            if (!CREATED_DATABASES.contains(template)) {
+                throw new IllegalArgumentException("Modele non cree par cette execution : " + template);
+            }
+        }
         try (Connection admin = connect("postgres"); Statement st = admin.createStatement()) {
             st.execute("CREATE DATABASE " + db + (template == null ? "" : " TEMPLATE " + template));
+            CREATED_DATABASES.add(db);
         }
     }
 }

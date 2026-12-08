@@ -22,6 +22,7 @@ $ErrorActionPreference = 'Stop'
 foreach ($v in @(@('Database', $Database), @('User', $User), @('OutDir', $OutDir))) {
     if ([string]::IsNullOrWhiteSpace($v[1])) { throw "Paramètre -$($v[0]) vide ou composé uniquement d'espaces." }
 }
+if ($Port -eq 5432) { throw 'Le port 5432 (instance principale) est interdit par la procédure. Utiliser une instance autorisée.' }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $file = Join-Path $OutDir ("{0}_{1:yyyyMMdd_HHmmss}.dump" -f $Database, (Get-Date))
 if (Test-Path $file) { throw "Le fichier existe déjà : $file" }

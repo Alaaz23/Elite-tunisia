@@ -12,7 +12,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import tn.elitetunisia.vehicle.VehicleEntity;
+import tn.elitetunisia.vehicle.VehicleMaintenancePeriodEntity;
 import tn.elitetunisia.vehicle.VehicleRepository;
+import tn.elitetunisia.vehicle.VehicleStatus;
 import tn.elitetunisia.common.audit.AuditService;
 
 public class BookingOperationServiceTest {
@@ -24,6 +26,7 @@ public class BookingOperationServiceTest {
     tn.elitetunisia.invoice.InvoiceService invoices;
     BookingService bookingService;
     tn.elitetunisia.billing.BillingRequestService billing;
+    tn.elitetunisia.vehicle.VehicleMaintenancePeriodRepository maintenancePeriods;
     BookingOperationService svc;
 
     @BeforeEach
@@ -37,7 +40,47 @@ public class BookingOperationServiceTest {
         bookingService = mock(BookingService.class);
         when(bookingService.lockForOperation(any())).thenAnswer(i -> bookings.findLocked(i.getArgument(0)).orElse(null));
         billing = mock(tn.elitetunisia.billing.BillingRequestService.class);
-        svc = new BookingOperationService(ops, bookings, vehicles, audit, events, invoices, bookingService, billing);
+        maintenancePeriods = mock(tn.elitetunisia.vehicle.VehicleMaintenancePeriodRepository.class);
+        svc = new BookingOperationService(ops, bookings, vehicles, audit, events, invoices, bookingService, billing, maintenancePeriods);
+    }
+
+    @Test
+    void returnWithDamagesOpensMaintenancePeriodAndSetsMaintenance() {
+        UUID bookingId = UUID.randomUUID(); UUID actor = UUID.randomUUID();
+        BookingEntity booking = mock(BookingEntity.class);
+        VehicleEntity vehicle = mock(VehicleEntity.class);
+        when(bookings.findLocked(bookingId)).thenReturn(Optional.of(booking));
+        when(booking.getStatus()).thenReturn(BookingStatus.IN_PROGRESS);
+        when(booking.getVehicle()).thenReturn(vehicle);
+        when(vehicles.findLocked(any())).thenReturn(Optional.of(vehicle));
+        when(vehicle.getStatus()).thenReturn(VehicleStatus.RENTED);
+        when(ops.findByBookingIdOrderByCreatedAtAsc(bookingId)).thenReturn(List.of(
+                new BookingOperationEntity(bookingId, actor, "PICKUP", 100, null, 75, null, null, BigDecimal.ZERO)));
+        when(ops.saveAndFlush(any())).thenAnswer(i -> i.getArgument(0));
+
+        svc.recordReturn(bookingId, actor, 120, 50, "rayure portière", BigDecimal.ZERO);
+
+        verify(maintenancePeriods).save(any(VehicleMaintenancePeriodEntity.class));
+        verify(vehicle).setStatus(VehicleStatus.MAINTENANCE);
+    }
+
+    @Test
+    void returnWithoutDamagesDoesNotOpenMaintenancePeriod() {
+        UUID bookingId = UUID.randomUUID(); UUID actor = UUID.randomUUID();
+        BookingEntity booking = mock(BookingEntity.class);
+        VehicleEntity vehicle = mock(VehicleEntity.class);
+        when(bookings.findLocked(bookingId)).thenReturn(Optional.of(booking));
+        when(booking.getStatus()).thenReturn(BookingStatus.IN_PROGRESS);
+        when(booking.getVehicle()).thenReturn(vehicle);
+        when(vehicles.findLocked(any())).thenReturn(Optional.of(vehicle));
+        when(ops.findByBookingIdOrderByCreatedAtAsc(bookingId)).thenReturn(List.of(
+                new BookingOperationEntity(bookingId, actor, "PICKUP", 100, null, 75, null, null, BigDecimal.ZERO)));
+        when(ops.saveAndFlush(any())).thenAnswer(i -> i.getArgument(0));
+
+        svc.recordReturn(bookingId, actor, 120, 50, null, BigDecimal.ZERO);
+
+        verify(maintenancePeriods, never()).save(any());
+        verify(vehicle).setStatus(VehicleStatus.AVAILABLE);
     }
 
     @Test
@@ -52,6 +95,7 @@ public class BookingOperationServiceTest {
         var veh2 = mock(tn.elitetunisia.vehicle.VehicleEntity.class);
         when(booking.getVehicle()).thenReturn(veh2);
         when(vehicles.findLocked(any())).thenReturn(Optional.of(veh2));
+        when(veh2.getStatus()).thenReturn(VehicleStatus.AVAILABLE);
         when(ops.findByBookingIdOrderByCreatedAtAsc(bookingId)).thenReturn(List.of());
         when(ops.saveAndFlush(any())).thenAnswer(i -> i.getArgument(0));
 
@@ -59,6 +103,33 @@ public class BookingOperationServiceTest {
         assertNotNull(op);
         verify(ops).saveAndFlush(any());
         verify(bookings).flush();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = VehicleStatus.class, names = "AVAILABLE",
+            mode = org.junit.jupiter.params.provider.EnumSource.Mode.EXCLUDE)
+    void pickupRejectsNonAvailableVehicleWithoutAnyWrite(VehicleStatus status) {
+        UUID bookingId = UUID.randomUUID();
+        UUID vehicleId = UUID.randomUUID();
+        BookingEntity booking = mock(BookingEntity.class);
+        VehicleEntity vehicle = mock(VehicleEntity.class);
+        when(bookings.findLocked(bookingId)).thenReturn(Optional.of(booking));
+        when(booking.getStatus()).thenReturn(BookingStatus.CONFIRMED);
+        when(booking.getVehicle()).thenReturn(vehicle);
+        when(vehicle.getId()).thenReturn(vehicleId);
+        when(vehicle.getStatus()).thenReturn(status);
+        when(vehicles.findLocked(vehicleId)).thenReturn(Optional.of(vehicle));
+        when(ops.findByBookingIdOrderByCreatedAtAsc(bookingId)).thenReturn(List.of());
+
+        BookingException error = assertThrows(BookingException.class,
+                () -> svc.recordPickup(bookingId, UUID.randomUUID(), 1000, 80));
+
+        assertEquals("VEHICLE_NOT_AVAILABLE", error.getCode());
+        verify(vehicle, never()).setStatus(any());
+        verify(ops, never()).saveAndFlush(any());
+        verify(booking, never()).transition(any(), any());
+        verify(bookings, never()).flush();
+        verifyNoInteractions(events, audit, invoices, billing, maintenancePeriods);
     }
 
     @Test

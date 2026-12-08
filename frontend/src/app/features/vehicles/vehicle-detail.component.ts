@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { CatalogueApiService, VehicleSummary } from '../../core/services/catalogue-api.service';
 import { ApiHttpError } from '../../core/models/api-http-error';
@@ -70,20 +71,28 @@ import { BookingFormComponent } from '../bookings/booking-form.component';
 export class VehicleDetailComponent implements OnInit {
   private readonly api = inject(CatalogueApiService);
   private readonly route = inject(ActivatedRoute);
+  private readonly destroyRef = inject(DestroyRef);
+  private latestRequest = 0;
   protected readonly loading = signal(true);
   protected readonly error = signal('');
   protected readonly vehicle = signal<VehicleSummary | null>(null);
 
   ngOnInit(): void {
-    this.route.paramMap.subscribe((params) => {
+    this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
+      const requestId = ++this.latestRequest;
       const id = params.get('id');
+      this.vehicle.set(null);
       if (!id) { this.loading.set(false); this.error.set('Identifiant de véhicule absent.'); return; }
       this.loading.set(true);
       this.error.set('');
       this.vehicle.set(null);
-      this.api.vehicle(id).subscribe({
-        next: (item) => { this.vehicle.set(item); this.loading.set(false); },
+      this.api.vehicle(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: (item) => {
+          if (requestId !== this.latestRequest) return;
+          this.vehicle.set(item); this.loading.set(false);
+        },
         error: (error: unknown) => {
+          if (requestId !== this.latestRequest) return;
           this.error.set(error instanceof ApiHttpError ? error.message : error instanceof HttpErrorResponse ? error.error?.detail ?? 'Impossible de charger la fiche.' : 'Impossible de charger la fiche.');
           this.loading.set(false);
         },

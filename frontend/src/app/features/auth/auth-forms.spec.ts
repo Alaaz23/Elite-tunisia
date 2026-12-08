@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { of } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
-import { LoginComponent } from './login.component';
+import { LoginComponent, defaultTargetFor, safeReturnUrl } from './login.component';
 import { RegisterComponent } from './register.component';
 
 const authStub = {
@@ -11,6 +11,23 @@ const authStub = {
 };
 
 describe('Authentication forms', () => {
+  it('accepts only same-origin relative return URLs', () => {
+    expect(safeReturnUrl('/customer/bookings/12')).toBe('/customer/bookings/12');
+    expect(safeReturnUrl('//evil.example/phish')).toBeNull();
+    expect(safeReturnUrl('/\\evil.example')).toBeNull();
+    expect(safeReturnUrl('https://evil.example')).toBeNull();
+    expect(safeReturnUrl(null)).toBeNull();
+  });
+
+  it('sends each role to a page it can open after login', () => {
+    expect(defaultTargetFor(['CUSTOMER'])).toBe('/customer/dashboard');
+    expect(defaultTargetFor(['SUPER_ADMIN'])).toBe('/admin');
+    expect(defaultTargetFor(['MANAGER'])).toBe('/admin');
+    expect(defaultTargetFor(['ACCOUNTANT'])).toBe('/admin');
+    expect(defaultTargetFor(['AGENT'])).toBe('/admin/bookings');
+    expect(defaultTargetFor(['CONCIERGE'])).toBe('/admin/bookings');
+  });
+
   beforeEach(() => {
     authStub.login.mockClear();
     authStub.register.mockClear();

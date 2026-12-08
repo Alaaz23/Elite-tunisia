@@ -61,8 +61,8 @@ export class BookingFormComponent implements OnInit {
     dropoffLocation: ['', [Validators.required, Validators.maxLength(300)]], customerNote: ['', Validators.maxLength(2000)],
   });
   ngOnInit(): void {
-    if (!this.auth.accessToken()) this.auth.restoreSession().subscribe();
-    this.api.policy().subscribe({ next: (policy) => this.zone.set(policy.businessTimeZone), error: () => this.error.set('Le service de réservation est indisponible.') });
+    if (!this.auth.accessToken()) this.auth.restoreSession().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
+    this.api.policy().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: (policy) => this.zone.set(policy.businessTimeZone), error: () => this.error.set('Le service de réservation est indisponible.') });
     this.form.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => { this.revision++; this.preview.set(null); this.available.set(null); });
   }
   private request(): BookingInput | null {
@@ -70,9 +70,15 @@ export class BookingFormComponent implements OnInit {
     if (this.form.invalid) { this.error.set('Renseignez les dates et les deux lieux.'); return null; }
     try {
       const value = this.form.getRawValue();
+      const pickupLocation = value.pickupLocation.trim();
+      const dropoffLocation = value.dropoffLocation.trim();
+      if (!pickupLocation || !dropoffLocation) {
+        this.error.set('Renseignez les dates et les deux lieux.');
+        return null;
+      }
       const startDateTime = toBookingInstant(value.start, this.zone()); const endDateTime = toBookingInstant(value.end, this.zone());
       if (new Date(startDateTime).getTime() <= Date.now() || new Date(endDateTime) <= new Date(startDateTime)) throw new Error();
-      return { vehicleId: this.vehicle().id, startDateTime, endDateTime, pickupLocation: value.pickupLocation.trim(), dropoffLocation: value.dropoffLocation.trim(), customerNote: value.customerNote || null };
+      return { vehicleId: this.vehicle().id, startDateTime, endDateTime, pickupLocation, dropoffLocation, customerNote: value.customerNote || null };
     } catch { this.error.set('Choisissez une période future dont la fin suit le début.'); return null; }
   }
   protected check(): void {
@@ -80,23 +86,23 @@ export class BookingFormComponent implements OnInit {
     this.error.set(''); this.preview.set(null); this.available.set(null);
     const request = this.request(); if (!request) return;
     const revision = this.revision; this.busy.set(true);
-    this.api.availability(request.vehicleId, request.startDateTime, request.endDateTime).subscribe({
+    this.api.availability(request.vehicleId, request.startDateTime, request.endDateTime).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (result) => {
         if (revision !== this.revision) { this.busy.set(false); return; }
         this.available.set(result.available);
         if (!result.available) { this.busy.set(false); return; }
-        this.api.preview(request).subscribe({
+        this.api.preview(request).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
           next: (price) => { if (revision === this.revision) this.preview.set(price); this.busy.set(false); },
-          error: (error: unknown) => this.fail(error),
+          error: (error: unknown) => { if (revision === this.revision) this.fail(error); else this.busy.set(false); },
         });
-      }, error: (error: unknown) => this.fail(error),
+      }, error: (error: unknown) => { if (revision === this.revision) this.fail(error); else this.busy.set(false); },
     });
   }
   protected submit(): void {
     if (!this.preview() || this.busy() || !this.auth.hasAnyRole(['CUSTOMER'])) return;
     const request = this.request(); if (!request) return;
     this.busy.set(true); this.error.set('');
-    this.api.create(request).subscribe({
+    this.api.create(request).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (booking) => { this.busy.set(false); void this.router.navigate(['/customer/bookings', booking.id], { state: { created: true } }); },
       error: (error: unknown) => this.fail(error),
     });

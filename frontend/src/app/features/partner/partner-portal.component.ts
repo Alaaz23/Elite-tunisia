@@ -93,6 +93,9 @@ export class PartnerPortalComponent implements OnInit {
   }
 
   private fail(error: unknown): void {
+    this.partner.set(null);
+    this.vehicles.set([]);
+    this.guarantees.set([]);
     this.error.set(apiErrorMessage(error, 'Impossible de charger votre espace partenaire.'));
     this.loading.set(false);
   }

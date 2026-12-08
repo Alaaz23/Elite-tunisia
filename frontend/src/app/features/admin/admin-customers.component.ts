@@ -1,9 +1,9 @@
 import { DatePipe } from '@angular/common';
-import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
-import { ApiHttpError } from '../../core/models/api-http-error';
 import { AdminCustomer, CustomerAdminApiService } from '../../core/services/customer-admin-api.service';
+import { apiErrorMessage } from '../partners/partner-validation';
 
 @Component({
   selector: 'app-admin-customers',
@@ -17,7 +17,7 @@ import { AdminCustomer, CustomerAdminApiService } from '../../core/services/cust
         <div><input id="customer-search" formControlName="search" maxlength="254"><button class="button button-primary" [disabled]="loading()">Rechercher</button></div>
       </form>
       @if (loading()) { <p role="status">Chargement des clients…</p> }
-      @if (!loading() && customers().length === 0) { <p class="empty-state">Aucun client ne correspond à la recherche.</p> }
+      @if (!loading() && !error() && customers().length === 0) { <p class="empty-state">Aucun client ne correspond à la recherche.</p> }
       @if (customers().length > 0) {
         <p class="count">{{ total() }} client(s)</p>
         <div class="table-wrap"><table><thead><tr><th>Client</th><th>Téléphone</th><th>Niveau</th><th>Statut</th><th>Inscription</th></tr></thead><tbody>
@@ -53,6 +53,8 @@ import { AdminCustomer, CustomerAdminApiService } from '../../core/services/cust
 })
 export class AdminCustomersComponent implements OnInit {
   private readonly api = inject(CustomerAdminApiService);
+  private readonly destroyRef = inject(DestroyRef);
+  private latestRequest = 0;
   private readonly builder = inject(FormBuilder).nonNullable;
   protected readonly customers = signal<AdminCustomer[]>([]);
   protected readonly loading = signal(true);
@@ -68,10 +70,12 @@ export class AdminCustomersComponent implements OnInit {
 
   protected load(page: number): void {
     if (this.loading() && page !== 0) return;
+    const requestId = ++this.latestRequest;
     this.loading.set(true);
     this.error.set('');
-    this.api.list(this.form.controls.search.value.trim(), page).subscribe({
+    this.api.list(this.form.controls.search.value.trim(), page).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (result) => {
+        if (requestId !== this.latestRequest) return;
         this.customers.set(result.content);
         this.total.set(result.totalElements);
         this.totalPages.set(result.totalPages);
@@ -79,7 +83,12 @@ export class AdminCustomersComponent implements OnInit {
         this.loading.set(false);
       },
       error: (error: unknown) => {
-        this.error.set(error instanceof ApiHttpError ? error.message : error instanceof HttpErrorResponse ? error.error?.detail ?? 'Impossible de charger les clients.' : 'Impossible de charger les clients.');
+        if (requestId !== this.latestRequest) return;
+        this.customers.set([]);
+        this.total.set(0);
+        this.totalPages.set(0);
+        this.page.set(0);
+        this.error.set(apiErrorMessage(error, 'Impossible de charger les clients.'));
         this.loading.set(false);
       },
     });

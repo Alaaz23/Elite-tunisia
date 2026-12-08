@@ -1,5 +1,11 @@
 // Identifiants du super administrateur utilisés par les scénarios E2E.
-// Profil H2 (`test`) : valeurs par défaut du seeder. PostgreSQL : définis par scripts/e2e-postgres.ps1,
-// qui génère un mot de passe aléatoire pour la base jetable.
+// Profil H2 (`test`) : E2E_ADMIN_PASSWORD doit correspondre à TEST_ADMIN_PASSWORD du backend.
+// PostgreSQL : défini par scripts/e2e-postgres.ps1 pour la base jetable.
 export const ADMIN_EMAIL = process.env['E2E_ADMIN_EMAIL'] ?? 'superadmin@example.test';
-export const ADMIN_PASSWORD = process.env['E2E_ADMIN_PASSWORD'] ?? 'Test-Admin-123!';
+export function adminPassword(): string {
+  const password = process.env['E2E_ADMIN_PASSWORD'];
+  if (!password?.trim()) {
+    throw new Error('E2E_ADMIN_PASSWORD absent : fournir le secret de test hors depot, correspondant au compte administrateur du backend.');
+  }
+  return password;
+}

@@ -1,4 +1,5 @@
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Quote, QuoteApiService, quoteStatus } from '../../core/services/quote-api.service';
@@ -15,10 +16,24 @@ import { BookingApiService, bookingDate, bookingMoney, toBookingInstant } from '
   </section>`,styles:`.quotes-page{max-width:1450px;margin:auto;padding:2rem;}header{display:flex;justify-content:space-between;align-items:center;gap:1rem;}h1{font:500 2.4rem var(--font-display);}header span{color:var(--color-muted);font-size:.8rem;}.filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.8rem;align-items:end;margin-bottom:1.5rem;}.field{min-width:0;}.field>span{font-size:.75rem;}input{min-width:0;}td a{color:var(--color-olive);}.pagination{display:flex;justify-content:center;gap:1rem;align-items:center;margin:1rem 0;}@media(max-width:650px){.quotes-page{padding:1.2rem;}.filters{grid-template-columns:1fr;}header{align-items:start;flex-direction:column;}h1{font-size:2rem;}}`})
 export class QuotesListComponent implements OnInit {
   private readonly api=inject(QuoteApiService);private readonly bookingApi=inject(BookingApiService);private readonly route=inject(ActivatedRoute);
+  private readonly destroyRef=inject(DestroyRef);
+  private latestRequest=0;
   protected readonly admin=signal(false);protected readonly quotes=signal<Quote[]>([]);protected readonly total=signal(0);protected readonly pages=signal(0);protected readonly page=signal(0);protected readonly loading=signal(true);protected readonly error=signal('');
   protected readonly date=bookingDate;protected readonly money=bookingMoney;protected readonly status=quoteStatus;private zone='';
   protected readonly form=inject(FormBuilder).nonNullable.group({reference:'',status:'',customer:'',booking:'',vehicle:'',date:'',validUntil:''});
-  ngOnInit():void{this.admin.set(this.route.snapshot.data['adminQuotes']===true);this.form.controls.booking.setValue(this.route.snapshot.queryParamMap.get('booking')??'');this.bookingApi.policy().subscribe({next:policy=>this.zone=policy.businessTimeZone,error:()=>{}});this.load();}
+  ngOnInit():void{this.admin.set(this.route.snapshot.data['adminQuotes']===true);this.form.controls.booking.setValue(this.route.snapshot.queryParamMap.get('booking')??'');this.bookingApi.policy().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({next:policy=>this.zone=policy.businessTimeZone,error:()=>this.error.set('Le fuseau métier est indisponible.')});this.load();}
   protected search():void{this.page.set(0);this.load();}protected paginate(page:number):void{this.page.set(page);this.load();}
-  private load():void{const value=this.form.getRawValue();let filters:Record<string,string|number>;if((value.date||value.validUntil)&&!this.zone){this.error.set('Fuseau horaire métier indisponible : filtre de date impossible.');return;}try{filters={...value,page:this.page(),size:25,date:value.date?toBookingInstant(value.date,this.zone):'',validUntil:value.validUntil?toBookingInstant(value.validUntil,this.zone):''};}catch{this.error.set('Dates de filtre invalides.');return;}this.loading.set(true);this.error.set('');this.api.list(filters,this.admin()).subscribe({next:page=>{this.quotes.set(page.content);this.total.set(page.totalElements);this.pages.set(page.totalPages);this.loading.set(false);},error:error=>{this.error.set(error instanceof Error?error.message:'Liste indisponible.');this.loading.set(false);}});}
+  private load():void{
+    const requestId=++this.latestRequest;
+    const fail=(message:string)=>{this.quotes.set([]);this.total.set(0);this.pages.set(0);this.page.set(0);this.loading.set(false);this.error.set(message);};
+    const value=this.form.getRawValue();let filters:Record<string,string|number>;
+    if((value.date||value.validUntil)&&!this.zone){fail('Fuseau horaire métier indisponible : filtre de date impossible.');return;}
+    try{filters={...value,page:this.page(),size:25,date:value.date?toBookingInstant(value.date,this.zone):'',validUntil:value.validUntil?toBookingInstant(value.validUntil,this.zone):''};}
+    catch{fail('Dates de filtre invalides.');return;}
+    this.loading.set(true);this.error.set('');
+    this.api.list(filters,this.admin()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next:page=>{if(requestId!==this.latestRequest)return;this.quotes.set(page.content);this.total.set(page.totalElements);this.pages.set(page.totalPages);this.loading.set(false);},
+      error:error=>{if(requestId!==this.latestRequest)return;fail(error instanceof Error?error.message:'Liste indisponible.');}
+    });
+  }
 }

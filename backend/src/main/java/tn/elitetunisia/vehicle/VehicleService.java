@@ -45,10 +45,12 @@ public class VehicleService {
     private final AuditService audit;
     private final FileStorageService storage;
     private final tn.elitetunisia.partner.VehiclePartnerAssignmentRepository partnerAssignments;
+    private final VehicleMaintenancePeriodRepository maintenancePeriods;
 
     public VehicleService(VehicleRepository vehicles, BrandRepository brands, CategoryRepository categories,
             BookingRepository bookings, AuditService audit, FileStorageService storage,
-            tn.elitetunisia.partner.VehiclePartnerAssignmentRepository partnerAssignments) {
+            tn.elitetunisia.partner.VehiclePartnerAssignmentRepository partnerAssignments,
+            VehicleMaintenancePeriodRepository maintenancePeriods) {
         this.vehicles = vehicles;
         this.brands = brands;
         this.categories = categories;
@@ -56,6 +58,7 @@ public class VehicleService {
         this.audit = audit;
         this.storage = storage;
         this.partnerAssignments = partnerAssignments;
+        this.maintenancePeriods = maintenancePeriods;
     }
 
     @Transactional(readOnly = true)
@@ -116,6 +119,7 @@ public class VehicleService {
                 request.doors(), request.transmission(), request.fuel(), request.withDriverAvailable());
         if (request.status() != null) {
             requireStatusChangeAllowed(id, vehicle.getStatus(), request.status());
+            trackMaintenance(vehicle, request.status(), actorId);
             vehicle.setStatus(request.status());
         }
         vehicle.getFeatures().clear();
@@ -132,6 +136,7 @@ public class VehicleService {
     public VehicleSummary updateStatus(UUID id, VehicleStatusRequest request, UUID actorId, String ipAddress) {
         VehicleEntity vehicle = findLocked(id);
         requireStatusChangeAllowed(id, vehicle.getStatus(), request.status());
+        trackMaintenance(vehicle, request.status(), actorId);
         vehicle.setStatus(request.status());
         audit.recordAudit(actorId, "VEHICLE_STATUS_UPDATED", "VEHICLE", id, ipAddress, "SUCCESS");
         return summary(vehicle);
@@ -145,6 +150,9 @@ public class VehicleService {
         }
         if (partnerAssignments.existsByVehicleId(id)) {
             throw DomainException.conflict("VEHICLE_HAS_PARTNER_HISTORY");
+        }
+        if (maintenancePeriods.existsByVehicleId(id)) {
+            throw DomainException.conflict("VEHICLE_HAS_MAINTENANCE_HISTORY");
         }
         List<String> urls = vehicle.getImages().stream().map(VehicleImageEntity::getUrl).toList();
         vehicles.delete(vehicle);
@@ -168,6 +176,19 @@ public class VehicleService {
         boolean blocking = target == VehicleStatus.UNAVAILABLE || target == VehicleStatus.MAINTENANCE || target == VehicleStatus.ARCHIVED;
         if (blocking && (inProgress || confirmedAhead)) {
             throw DomainException.conflict("VEHICLE_HAS_ACTIVE_BOOKING");
+        }
+    }
+
+    /** Ouvre une période de maintenance à l'entrée dans MAINTENANCE et la ferme à la sortie. */
+    private void trackMaintenance(VehicleEntity vehicle, VehicleStatus target, UUID actorId) {
+        VehicleStatus previous = vehicle.getStatus();
+        if (previous == target) return;
+        Instant now = Instant.now();
+        if (target == VehicleStatus.MAINTENANCE) {
+            maintenancePeriods.save(new VehicleMaintenancePeriodEntity(vehicle, actorId, now));
+        } else if (previous == VehicleStatus.MAINTENANCE) {
+            maintenancePeriods.findFirstByVehicleIdAndEndedAtIsNull(vehicle.getId())
+                .ifPresent(period -> period.close(actorId, now));
         }
     }
 

@@ -1,6 +1,8 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import { Subscription } from 'rxjs';
 import { ApiHttpError } from '../../core/models/api-http-error';
 import { InvoiceApiService, InvoiceDetail } from '../../core/services/invoice-api.service';
 import { extractFilenameFromContentDisposition } from '../../shared/utils/http';
@@ -55,6 +57,9 @@ import { extractFilenameFromContentDisposition } from '../../shared/utils/http';
 export class CustomerInvoiceDetailComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly api = inject(InvoiceApiService);
+  private readonly destroyRef = inject(DestroyRef);
+  private latestRequest = 0;
+  private downloadSubscription?: Subscription;
   protected readonly invoice = signal<InvoiceDetail | null>(null);
   protected readonly loading = signal(true);
   protected readonly error = signal('');
@@ -63,16 +68,20 @@ export class CustomerInvoiceDetailComponent implements OnInit {
   private invoiceId = '';
 
   ngOnInit(): void {
-    this.route.paramMap.subscribe((params) => {
+    this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
+      this.downloadSubscription?.unsubscribe();
+      this.downloading.set(false);
+      this.downloadError.set('');
       this.invoiceId = params.get('id') ?? '';
       this.load();
     });
   }
 
   protected download(): void {
+    if (this.downloading()) return;
     this.downloading.set(true);
     this.downloadError.set('');
-    this.api.downloadPdf(this.invoiceId).subscribe({
+    this.downloadSubscription = this.api.downloadPdf(this.invoiceId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (response) => {
         const blob = response.body;
         if (!blob) {
@@ -92,15 +101,23 @@ export class CustomerInvoiceDetailComponent implements OnInit {
   }
 
   private load(): void {
+    const requestId = ++this.latestRequest;
     this.loading.set(true);
     this.error.set('');
     this.invoice.set(null);
-    this.api.get(this.invoiceId).subscribe({
+    if (!this.invoiceId) {
+      this.error.set('Identifiant de facture absent.');
+      this.loading.set(false);
+      return;
+    }
+    this.api.get(this.invoiceId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (invoice) => {
+        if (requestId !== this.latestRequest) return;
         this.invoice.set(invoice);
         this.loading.set(false);
       },
       error: (error: unknown) => {
+        if (requestId !== this.latestRequest) return;
         this.error.set(loadErrorMessage(error));
         this.loading.set(false);
       },

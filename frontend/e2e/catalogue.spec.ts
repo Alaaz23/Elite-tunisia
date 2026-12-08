@@ -1,5 +1,30 @@
 import { expect, test } from './fixtures';
-import { ADMIN_EMAIL, ADMIN_PASSWORD } from './admin-credentials';
+import { ADMIN_EMAIL, adminPassword } from './admin-credentials';
+
+const RESPONSIVE_VIEWPORTS = [
+  { width: 360, height: 800 },
+  { width: 390, height: 844 },
+  { width: 768, height: 1024 },
+  { width: 1024, height: 768 },
+  { width: 1366, height: 768 },
+  { width: 1920, height: 1080 },
+];
+
+for (const viewport of RESPONSIVE_VIEWPORTS) {
+  test(`public pages have no horizontal overflow at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+    await page.route('**/api/brands**', (route) => route.fulfill({ json: paged([brand]) }));
+    await page.route('**/api/categories**', (route) => route.fulfill({ json: paged([category]) }));
+    await page.route('**/api/vehicles**', (route) => route.fulfill({ json: paged([vehicle], 0, 1, 1) }));
+    await page.setViewportSize(viewport);
+
+    for (const path of ['/vehicles', '/services', '/auth/login']) {
+      await page.goto(path);
+      await expect(page.locator('h1').first()).toBeVisible();
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow, `horizontal overflow on ${path}`).toBeLessThanOrEqual(0);
+    }
+  });
+}
 
 test('public catalogue applies filters and opens a vehicle detail', async ({ page }) => {
   let filteredUrl = '';
@@ -51,7 +76,7 @@ test('super admin opens the fleet editor and submits a vehicle', async ({ page }
 
   await page.goto('/auth/admin-login');
   await page.getByLabel('Adresse e-mail').fill(ADMIN_EMAIL);
-  await page.getByLabel('Mot de passe').fill(ADMIN_PASSWORD);
+  await page.getByLabel('Mot de passe').fill(adminPassword());
   await page.getByRole('button', { name: /Se connecter/ }).click();
   await expect(page).toHaveURL(/\/admin$/);
   await page.getByRole('link', { name: 'Marques', exact: true }).click();

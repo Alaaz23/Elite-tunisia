@@ -1,7 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRouteSnapshot, RouterStateSnapshot, provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
+import { ApiHttpError } from '../../core/models/api-http-error';
 import { roleGuard } from '../../core/guards/role.guard';
 import { PagedResponse, PartnerApiService, PartnerSummary, GuaranteeSummary } from '../../core/services/partner-api.service';
 import { AdminPartnersComponent } from '../admin/admin-partners.component';
@@ -55,6 +56,7 @@ function apiMock() {
   return {
     listPartners: vi.fn(() => of(page([partner]))),
     listGuarantees: vi.fn(() => of(page([guarantee]))),
+    getVehicleGuarantees: vi.fn(() => of([guarantee])),
     getMyPartner: vi.fn(() => of(partner)),
     getMyVehicles: vi.fn(() => of([{ id: 'vehicle-1', brandName: 'Mercedes', model: 'Classe S', year: 2024, status: 'AVAILABLE' }])),
     getMyGuarantees: vi.fn(() => of([guarantee])),
@@ -141,6 +143,43 @@ describe('AdminGuaranteesComponent role rendering', () => {
     expect(text(element)).toContain('Entretien');
     expect(text(element)).not.toContain('Créer la garantie');
     expect(text(element)).not.toContain('Retirer');
+  });
+
+  it.each(['response', 'error'])('ignores an obsolete vehicle filter %s after clearing the filter', (outcome) => {
+    const { fixture, api } = setup('AGENT');
+    const oldRequest = new Subject<GuaranteeSummary[]>();
+    const currentRequest = new Subject<PagedResponse<GuaranteeSummary>>();
+    api.getVehicleGuarantees.mockReturnValueOnce(oldRequest);
+    api.listGuarantees.mockReturnValueOnce(currentRequest);
+    const element: HTMLElement = fixture.nativeElement;
+    const input = element.querySelector('input')!;
+    input.value = 'vehicle-1';
+    input.dispatchEvent(new Event('input'));
+    element.querySelector('form')!.dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+    const clear = Array.from(element.querySelectorAll('button')).find(button => button.textContent?.includes('Tout afficher'))!;
+    clear.click();
+    currentRequest.next(page([{ ...guarantee, partnerName: 'Current partner' }]));
+    if (outcome === 'response') {
+      oldRequest.next([{ ...guarantee, partnerName: 'Obsolete partner' }]);
+    } else {
+      oldRequest.error(new Error('Obsolete error'));
+    }
+    fixture.detectChanges();
+    expect(text(element)).toContain('Current partner');
+    expect(text(element)).not.toContain('Obsolete partner');
+    expect(element.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('shows a load failure without presenting it as an empty successful result', () => {
+    const { fixture, api } = setup('AGENT');
+    api.listGuarantees.mockReturnValueOnce(throwError(() => new ApiHttpError(503, 'Guarantees unavailable')));
+    const element: HTMLElement = fixture.nativeElement;
+    element.querySelector('form')!.dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+    expect(element.querySelector('[role="alert"]')?.textContent).toContain('Guarantees unavailable');
+    expect(element.querySelector('.empty-state')).toBeNull();
+    expect(element.querySelector('table')).toBeNull();
   });
 });
 

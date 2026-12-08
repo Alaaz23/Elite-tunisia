@@ -299,7 +299,7 @@ class PartnerSecurityMockMvcTest {
     }
 
     private String accessToken(String email) throws Exception {
-        String password = email.equals(TestProfileAdminSeeder.EMAIL) ? TestProfileAdminSeeder.PASSWORD : PASSWORD;
+        String password = email.equals(TestProfileAdminSeeder.EMAIL) ? TestProfileAdminSeeder.password() : PASSWORD;
         MvcResult result = mockMvc.perform(post("/api/auth/login").with(csrf()).contentType(MediaType.APPLICATION_JSON)
                         .content(String.format("{\"email\":\"%s\",\"password\":\"%s\"}", email, password)))
                 .andExpect(status().isOk()).andReturn();

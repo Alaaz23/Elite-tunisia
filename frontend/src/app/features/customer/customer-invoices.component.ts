@@ -15,14 +15,15 @@ export class CustomerInvoicesComponent implements OnInit{
   private readonly api=inject(InvoiceApiService);
   protected readonly invoices=signal<InvoiceSummary[]>([]);
   protected readonly loading=signal(true); protected readonly error=signal('');
-  ngOnInit():void{this.api.listForCustomer().subscribe({next:list=>{this.invoices.set(list);this.loading.set(false);},error:e=>{this.error.set('Impossible de charger les factures.');this.loading.set(false);}})}
+  ngOnInit():void{this.api.listForCustomer().subscribe({next:list=>{this.invoices.set(list);this.loading.set(false);},error:e=>{this.invoices.set([]);this.error.set('Impossible de charger les factures.');this.loading.set(false);}})}
   protected download(id:string){
-    this.loading.set(true); this.error.set('');
+    this.error.set('');
     this.api.downloadPdf(id).subscribe({next:resp=>{
-      const blob = resp.body as Blob; const cd = resp.headers.get('content-disposition') ?? '';
+      const blob = resp.body;
+      if (!blob) { this.error.set('Téléchargement échoué.'); return; }
+      const cd = resp.headers.get('content-disposition') ?? '';
       const filename = extractFilenameFromContentDisposition(cd) || 'invoice.pdf';
       const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
-      this.loading.set(false);
-    },error:()=>{this.error.set('Téléchargement échoué.'); this.loading.set(false);}});
+    },error:()=>{this.error.set('Téléchargement échoué.');}});
   }
 }

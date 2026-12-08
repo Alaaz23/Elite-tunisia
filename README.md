@@ -1,124 +1,86 @@
 # Elite Tunisia
 
-Plateforme premium de location de véhicules et de services de mobilité avec chauffeur en Tunisie.
+Plateforme de location de véhicules et de services de mobilité avec chauffeur en Tunisie : site public, espace client, espace d'exploitation (agents, conciergerie, comptabilité, direction) et administration.
 
-> Étape 3 : authentification, rôles/permissions, profil client de base et administration des utilisateurs sont implémentés et testés. Les réservations, devis, paiements, factures et catalogues métier restent à développer.
+**Statut : PARTIELLEMENT TERMINÉ — non PRODUCTION READY.** La validation PostgreSQL réelle est BLOCKED (identifiants `ELITE_POSTGRES_*` non fournis) et des décisions métier restent ouvertes. Voir [FINALIZATION_REPORT.md](FINALIZATION_REPORT.md) et [BUSINESS_DECISIONS_PENDING.md](BUSINESS_DECISIONS_PENDING.md).
+
+## Fonctionnalités
+
+- **Authentification** : inscription, connexion, déconnexion, renouvellement de session (refresh token en cookie HttpOnly), limitation des tentatives de connexion.
+- **Catalogue** : véhicules, marques, catégories, caractéristiques et services.
+- **Réservations et devis** : devis client, disponibilités, réservation, confirmation, prise en charge et retour du véhicule.
+- **Paiements et facturation** : paiement de la réservation, factures et PDF, réconciliation, remboursements selon les règles définies.
+- **Partenaires, chauffeurs et transferts** : portail partenaire, affectation des chauffeurs, transferts, garanties.
+- **Administration** : utilisateurs, rôles, véhicules, clients, rapports.
+- **Audit et tâches planifiées** : historique des opérations, Outbox, jobs d'expiration.
+
+Rôles : `CUSTOMER`, `AGENT`, `CONCIERGE`, `MANAGER`, `ACCOUNTANT`, `SUPER_ADMIN`. Détail : [CONFIGURATION.md](CONFIGURATION.md).
 
 ## Architecture
 
-- `frontend/` : Angular standalone, TypeScript strict, routes lazy, layouts public/client/admin et design system SCSS.
-- `backend/` : monolithe modulaire Spring Boot 4.1.1, Java 21, Spring Security, JPA, JWT et OpenAPI.
-- `database/migrations/` : migration Flyway initiale et source SQL versionnée.
-- PostgreSQL est le seul service Docker du MVP. Aucun microservice ni Redis n'est ajouté.
+- [frontend/](frontend/) : Angular (standalone, TypeScript strict, routes lazy), tests Karma/Jasmine et E2E Playwright.
+- [backend/](backend/) : monolithe modulaire Spring Boot 4.1.1 sur Java 21 (Spring Security, JPA, JWT, OpenAPI).
+- [database/migrations/migrations/](database/migrations/migrations/) : source SQL Flyway V1 à V36, copiée vers le classpath `db/migration` par le `pom.xml`.
+- PostgreSQL est le seul service de [docker-compose.yml](docker-compose.yml). Aucun microservice ni Redis.
 
-Les guards Angular améliorent la navigation, mais ne constituent pas une frontière de sécurité. Les routes API protégées doivent toujours vérifier l'identité et les permissions dans Spring Security.
+Les guards Angular améliorent la navigation mais ne sont pas une frontière de sécurité : Spring Security vérifie l'identité et les permissions côté API.
 
-## Prérequis
+## Technologies
 
-- Node.js 22.22.3 ou plus récent (ou 24.15.0+), npm 10+.
-- Java 21 LTS et `JAVA_HOME` pointant vers ce JDK.
-- Docker Desktop avec Docker Compose, ou une instance PostgreSQL 18.
+| Couche | Technologies |
+|---|---|
+| Frontend | Angular, TypeScript, SCSS, Playwright |
+| Backend | Java 21, Spring Boot 4.1.1, Spring Security, Spring Data JPA, Flyway, JWT |
+| Base | PostgreSQL 18 (H2 en mémoire uniquement pour les tests du profil `test`) |
 
-Vérifier sous PowerShell :
+## Structure du projet
 
-```powershell
-node --version
-java -version
-$env:JAVA_HOME
-docker compose version
+```
+backend/     API Spring Boot (modules métier sous tn/elitetunisia/)
+frontend/    Application Angular et tests E2E (frontend/e2e/)
+database/    Migrations Flyway, scripts d'administration et de seed
+scripts/     Scripts PowerShell/Bash de base de données et de tests
+docs/        Documents de conception et de sécurité existants
 ```
 
-## Installation et démarrage
+## Démarrage rapide
 
-À la racine du dépôt, lancer PostgreSQL :
-
-```powershell
-docker compose up -d
-```
-
-Frontend :
+Procédure complète, prérequis (JDK 21, Node, PostgreSQL 18) et dépannage : [INSTALLATION.md](INSTALLATION.md).
 
 ```powershell
+# Backend (JDK 21 ; variables d'environnement exportées au préalable)
+cd backend
+.\mvnw.cmd -B -ntp spring-boot:run
+
+# Frontend (autre terminal ; Node 22.22.3+, 24.15.0+ ou 26+)
 cd frontend
-npm install
+npm ci
 npm start
 ```
 
-Le site est servi sur `http://localhost:4200`.
-
-Backend, dans un autre terminal :
-
-```powershell
-cd backend
-$env:SPRING_PROFILES_ACTIVE = 'dev'
-.\mvnw.cmd spring-boot:run
-```
-
-Sous macOS/Linux, utiliser `./mvnw spring-boot:run`. Sans profil explicite, le backend démarre en mode sécurisé (cookies `Secure`, Swagger désactivé) et exige les variables de production : pour le développement local, définir `SPRING_PROFILES_ACTIVE=dev` (cookies non `Secure`, Swagger activé) et les variables `DATABASE_*` / `JWT_SECRET`. `application-prod.yml` exige les variables d'environnement et les cookies sécurisés.
-
-Contrôles rapides :
-
+- Site : `http://localhost:4200`
 - API : `http://localhost:8080/api/health`
-- Swagger UI : `http://localhost:8080/swagger-ui.html`
-- OpenAPI : `http://localhost:8080/api-docs`
-- Actuator : `http://localhost:8080/actuator/health`
 
 ## Tests
 
-Frontend :
+Commandes et statuts détaillés : [TESTING.md](TESTING.md). Les tests PostgreSQL réels exigent `ELITE_POSTGRES_*` et ne sont pas validés actuellement.
 
-```powershell
-cd frontend
-npm test -- --watch=false
-npm run build
-```
+## API
 
-Backend :
+Les contrôleurs sont sous `backend/src/main/java/tn/elitetunisia/` (routes `/api/...`). Les routes publiques sont listées dans [SecurityConfig.java](backend/src/main/java/tn/elitetunisia/common/config/SecurityConfig.java) ; `/api/auth/refresh` et `/api/auth/logout` sont publiques, la session étant portée par le cookie `elite_refresh`.
 
-```powershell
-cd backend
-.\mvnw.cmd test
-```
+## Documentation
 
-Le profil de test utilise H2 en mémoire. La migration et la connexion PostgreSQL doivent aussi être validées dans un environnement où PostgreSQL/Compose est accessible.
+- [INSTALLATION.md](INSTALLATION.md) : installation Windows, JDK 21, Node, PostgreSQL, lancement.
+- [CONFIGURATION.md](CONFIGURATION.md) : variables d'environnement, profils Spring, JWT, CORS, stockage.
+- [DATABASE.md](DATABASE.md) : base PostgreSQL, migrations Flyway V1 à V36, données de démonstration.
+- [TESTING.md](TESTING.md) : tests backend, frontend, Playwright et PostgreSQL.
+- [DEPLOYMENT.md](DEPLOYMENT.md) : build de production, configuration serveur, contrôles, rollback.
+- [BACKUP_RESTORE.md](BACKUP_RESTORE.md) : sauvegarde et restauration PostgreSQL.
+- [FINALIZATION_REPORT.md](FINALIZATION_REPORT.md) : état de finalisation et preuves d'exécution.
+- [BUSINESS_DECISIONS_PENDING.md](BUSINESS_DECISIONS_PENDING.md) : décisions métier non tranchées.
+- [docs/](docs/) : documents de conception et de sécurité existants.
 
-Tests E2E (profil isolé H2; démarrer le backend et Angular dans deux terminaux) :
+## Sécurité
 
-```powershell
-# Terminal 1: backend de test et super-administrateur fictif réservé au profil test
-cd backend
-& (Join-Path (Get-Location) 'mvnw.cmd') spring-boot:run '-Dspring-boot.run.profiles=test' '-Dspring-boot.run.useTestClasspath=true'
-
-# Terminal 2: frontend
-cd frontend
-
-# Terminal 3, après le démarrage des serveurs:
-$env:PLAYWRIGHT_EXECUTABLE_PATH = "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
-npm run e2e
-```
-
-Le serveur Angular proxy `/api` vers `localhost:8080`. Si un navigateur Playwright est déjà installé, `PLAYWRIGHT_EXECUTABLE_PATH` peut être omis. La fixture admin ne s'active que dans le profil `test`.
-
-## API implémentée
-
-- `GET /api/health`
-- `POST /api/auth/register`
-- `POST /api/auth/login`
-- `POST /api/auth/refresh`
-- `POST /api/auth/logout`
-- `GET /api/auth/me`
-- `GET /api/customer/profile`, `PUT /api/customer/profile`
-- `GET /api/admin/users`, `GET /api/admin/users/{id}`, `POST /api/admin/users`, `PUT /api/admin/users/{id}`, `PATCH /api/admin/users/{id}/status`
-- `GET /api/admin/roles`
-
-L'inscription et la connexion produisent un access token JWT de 15 minutes. Le refresh token opaque est stocké sous forme de hash en base et remis via un cookie HttpOnly, SameSite Strict; `Secure` est activé en production. Les données user/roles/permissions passent par le backend. Aucun endpoint de réservation ou de catalogue n'est encore déclaré comme opérationnel.
-
-## Configuration et données
-
-Copier `.env.example` vers `.env` pour modifier les valeurs de Compose. Ce fichier ne contient que des exemples locaux; ne jamais committer `.env` ni utiliser les mots de passe locaux en production. Les variables d'environnement du backend doivent être exportées dans son processus ou configurées dans l'environnement d'exécution.
-
-La migration initiale crée les tables socles et le référentiel des rôles. Les tables des domaines métier sont préparatoires : aucun CRUD correspondant n'est fourni à cette étape.
-
-## État de préparation
-
-Ce dépôt n'est pas prêt pour la production. Il reste notamment à livrer les modules métier, la limitation de débit, la validation de la politique CSRF selon le domaine de déploiement, la configuration d'un fournisseur de paiement, les contenus juridiques, les tests PostgreSQL/E2E et l'exploitation (stockage, sauvegardes, monitoring et déploiement).
+Ne jamais committer `.env`, mot de passe ou secret JWT. [.env.example](.env.example) ne contient que des exemples locaux, non destinés à la production. Spring Boot ne charge pas `.env` : les variables du backend doivent être exportées dans son processus.

@@ -13,6 +13,7 @@ import { CatalogueApiService, BrandInput, BrandSummary, CategoryInput, CategoryS
     <section class="admin-page" aria-labelledby="admin-taxonomy-title">
       <header class="page-heading"><div><p class="eyebrow">ADMINISTRATION <span>/</span> CATALOGUE</p><h1 id="admin-taxonomy-title">{{ isBrands() ? 'Marques' : 'Catégories' }} <em>du catalogue.</em></h1></div><span class="count-label">{{ entries().length }} éléments</span></header>
       @if (error()) { <p class="alert alert-error" role="alert">{{ error() }}</p> }
+      @if (listError()) { <p class="alert alert-error" role="alert">{{ listError() }}</p> }
       @if (success()) { <p class="alert alert-success" role="status">{{ success() }}</p> }
       <div class="content-grid"><section class="records" aria-label="Éléments enregistrés">
         @if (loading()) { <p class="loading-state" role="status">Chargement…</p> }
@@ -77,6 +78,7 @@ export class AdminTaxonomyComponent implements OnInit {
   protected readonly saving = signal(false);
   protected readonly uploading = signal(false);
   protected readonly error = signal('');
+  protected readonly listError = signal('');
   protected readonly success = signal('');
   protected readonly editingId = signal<string | null>(null);
   protected readonly form = this.builder.nonNullable.group({
@@ -93,10 +95,11 @@ export class AdminTaxonomyComponent implements OnInit {
 
   protected load(): void {
     this.loading.set(true);
+    this.listError.set('');
     const request = this.isBrands() ? this.api.brands(true) : this.api.categories(true);
     request.subscribe({
       next: (result) => { this.entries.set(result.content); this.loading.set(false); },
-      error: () => { this.error.set('Impossible de charger la liste.'); this.loading.set(false); },
+      error: () => { this.listError.set('Impossible de charger la liste.'); this.loading.set(false); },
     });
   }
 

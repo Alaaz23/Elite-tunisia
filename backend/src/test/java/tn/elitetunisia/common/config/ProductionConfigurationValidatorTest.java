@@ -93,4 +93,26 @@ class ProductionConfigurationValidatorTest {
         env.setProperty("spring.datasource.url", "${DATABASE_URL}");
         assertDoesNotThrow(() -> validator.postProcessEnvironment(env, null));
     }
+
+    @Test
+    void productionNeverLoadsTheSimulatedPaymentProviderEvenWithTestProfile() {
+        for (String profiles : new String[] { "prod", "test,prod", "dev,prod", "" }) {
+            new org.springframework.boot.test.context.runner.ApplicationContextRunner()
+                    .withPropertyValues("spring.profiles.active=" + profiles)
+                    .withUserConfiguration(tn.elitetunisia.payment.provider.SimulatedPaymentProvider.class)
+                    .run(context -> org.assertj.core.api.Assertions.assertThat(context)
+                            .doesNotHaveBean(tn.elitetunisia.payment.provider.PaymentProvider.class));
+        }
+    }
+
+    @Test
+    void developmentAndTestKeepTheSimulatedPaymentProvider() {
+        for (String profile : new String[] { "dev", "test" }) {
+            new org.springframework.boot.test.context.runner.ApplicationContextRunner()
+                    .withPropertyValues("spring.profiles.active=" + profile)
+                    .withUserConfiguration(tn.elitetunisia.payment.provider.SimulatedPaymentProvider.class)
+                    .run(context -> org.assertj.core.api.Assertions.assertThat(context)
+                            .hasSingleBean(tn.elitetunisia.payment.provider.SimulatedPaymentProvider.class));
+        }
+    }
 }

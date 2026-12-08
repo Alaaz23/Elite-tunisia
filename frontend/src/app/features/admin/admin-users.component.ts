@@ -3,7 +3,7 @@ import { Component, computed, inject, OnInit, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { API_BASE_URL } from '../../core/config/api.config';
 import { AuthService } from '../../core/auth/auth.service';
-import { ApiHttpError } from '../../core/models/api-http-error';
+import { apiErrorMessage } from '../partners/partner-validation';
 
 const PAGE_SIZE = 25;
 
@@ -42,7 +42,7 @@ interface UserPage {
       <div class="users-layout">
         <section class="users-list" aria-label="Liste des utilisateurs">
           @if (loading()) { <p class="loading-state" role="status">Chargement des utilisateurs…</p> }
-          @if (!loading() && users().length === 0) { <div class="empty-state"><strong>Aucun compte interne</strong><p>Les utilisateurs de l’équipe apparaîtront ici.</p></div> }
+          @if (!loading() && !errorMessage() && users().length === 0) { <div class="empty-state"><strong>Aucun compte interne</strong><p>Les utilisateurs de l’équipe apparaîtront ici.</p></div> }
           @if (users().length > 0) {
             <div class="table-wrap"><table><thead><tr><th>Utilisateur</th><th>Rôle</th><th>Statut</th><th>Actions</th></tr></thead><tbody>
               @for (user of users(); track user.id) {
@@ -158,7 +158,8 @@ export class AdminUsersComponent implements OnInit {
         this.loading.set(false);
       },
       error: (error: unknown) => {
-        this.errorMessage.set(error instanceof Error ? error.message : 'Impossible de charger les utilisateurs.');
+        this.users.set([]);
+        this.errorMessage.set(apiErrorMessage(error, 'Impossible de charger les utilisateurs.'));
         this.loading.set(false);
       },
     });
@@ -170,7 +171,7 @@ export class AdminUsersComponent implements OnInit {
         this.roles.set(roles.filter((role) => role.roleKey !== 'CUSTOMER'));
         if (!this.form.controls.role.value && roles.length) this.form.controls.role.setValue(roles.find((role) => role.roleKey === 'AGENT')?.roleKey ?? '');
       },
-      error: (error: unknown) => this.errorMessage.set(error instanceof Error ? error.message : 'Impossible de charger les rôles.'),
+      error: (error: unknown) => this.errorMessage.set(apiErrorMessage(error, 'Impossible de charger les rôles.')),
     });
   }
 
@@ -216,7 +217,7 @@ export class AdminUsersComponent implements OnInit {
         this.load(id ? this.page() : 0);
       },
       error: (error: unknown) => {
-        this.errorMessage.set(error instanceof ApiHttpError ? error.message : 'Impossible d’enregistrer cet utilisateur.');
+        this.errorMessage.set(apiErrorMessage(error, 'Impossible d’enregistrer cet utilisateur.'));
         this.saving.set(false);
       },
     });
@@ -228,7 +229,7 @@ export class AdminUsersComponent implements OnInit {
         this.successMessage.set(user.status === 'ACTIVE' ? 'Le compte a été désactivé.' : 'Le compte a été réactivé.');
         this.load(this.page());
       },
-      error: (error: unknown) => this.errorMessage.set(error instanceof Error ? error.message : 'Impossible de modifier ce statut.'),
+      error: (error: unknown) => this.errorMessage.set(apiErrorMessage(error, 'Impossible de modifier ce statut.')),
     });
   }
 }

@@ -27,6 +27,19 @@ describe('AdminUsersComponent pagination', () => {
 
   afterEach(() => http.verify());
 
+  it('shows the backend error message when the user list cannot be loaded', () => {
+    const fixture = TestBed.createComponent(AdminUsersComponent);
+    fixture.detectChanges();
+    http.expectOne((request) => request.url === '/api/admin/users')
+      .flush({ detail: 'Accès refusé pour ce compte.' }, { status: 403, statusText: 'Forbidden' });
+    http.expectOne('/api/admin/roles').flush([]);
+    fixture.detectChanges();
+
+    const text: string = fixture.nativeElement.textContent;
+    expect(text).toContain('Accès refusé pour ce compte.');
+    expect(text).not.toContain('Aucun compte interne');
+  });
+
   it('shows the real backend total and navigates to the next page with a bounded size', () => {
     const fixture = TestBed.createComponent(AdminUsersComponent);
     fixture.detectChanges();

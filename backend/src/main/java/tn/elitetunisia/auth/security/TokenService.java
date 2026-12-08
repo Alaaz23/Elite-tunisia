@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Date;
+import java.util.UUID;
 
 import javax.crypto.SecretKey;
 
@@ -33,10 +34,10 @@ public class TokenService {
         this.accessTokenMinutes = accessTokenMinutes;
     }
 
-    public String createAccessToken(String email) {
+    public String createAccessToken(UUID userId) {
         Instant now = Instant.now();
         return Jwts.builder()
-                .subject(email)
+                .subject(userId.toString())
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plus(accessTokenMinutes, ChronoUnit.MINUTES)))
                 .signWith(signingKey)

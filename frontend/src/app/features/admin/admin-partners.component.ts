@@ -164,6 +164,7 @@ export class AdminPartnersComponent implements OnInit {
         this.loading.set(false);
       },
       error: (error: unknown) => {
+        this.partners.set([]);
         this.error.set(apiErrorMessage(error, 'Impossible de charger les partenaires.'));
         this.loading.set(false);
       },

@@ -91,6 +91,23 @@ public class BookingAuditAtomicityPostgresIT {
     }
 
     @Test
+    void maintenanceVehicleCannotStartAConfirmedBookingAndLeavesNoOperation() {
+        var fixture = confirmed();
+        UUID bookingId = fixture.booking().id();
+        jdbc.update("update vehicles set status = 'MAINTENANCE' where id = ?", fixture.vehicle());
+
+        BookingException error = assertThrows(BookingException.class,
+                () -> operations.recordPickup(bookingId, fixture.owner(), 1000, 80));
+
+        assertEquals("VEHICLE_NOT_AVAILABLE", error.getCode());
+        assertEquals(BookingStatus.CONFIRMED, bookingStatus(bookingId));
+        assertEquals(VehicleStatus.MAINTENANCE, vehicleStatus(fixture.vehicle()));
+        assertTrue(ops.findByBookingIdOrderByCreatedAtAsc(bookingId).isEmpty());
+        assertEquals(0, auditCount(bookingId, "BOOKING_PICKUP"));
+        assertEquals(0, eventCount(bookingId, "BOOKING_PICKUP"));
+    }
+
+    @Test
     void pickupAuditFailurePropagatesAndRollsBackOperation() {
         var fixture = confirmed();
         UUID bookingId = fixture.booking().id();

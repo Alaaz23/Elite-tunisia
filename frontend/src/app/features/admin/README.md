@@ -1,3 +1,3 @@
 # Administration
 
-NOT IMPLEMENTED. Admin routes and layout are protected placeholders; business management screens are not present.
+Implemented. Admin routes are protected by role. Screens exist for dashboard, customers, drivers, vehicles, taxonomy, services, partners, guarantees, invoices, payments, users and reports. Each component injects an Angular service and contains no mock markers (checked by search only; per-screen loading, error and empty states are not yet audited). PostgreSQL and E2E validation of these screens is still pending.

@@ -1,4 +1,5 @@
-import { Component, computed, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DatePipe } from '@angular/common';
 import { Location } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -98,6 +99,8 @@ import { Driver, DriverApiService, DriverAssignment } from '../../core/services/
   `,
 })
 export class BookingDetailComponent implements OnInit {
+  private readonly destroyRef = inject(DestroyRef);
+  private pageRequest = 0;
   private readonly api = inject(BookingApiService);
   private readonly driversApi = inject(DriverApiService);
   private readonly route = inject(ActivatedRoute);
@@ -133,17 +136,38 @@ export class BookingDetailComponent implements OnInit {
     requireCertified: [false],
   });
   ngOnInit(): void {
-    this.created.set((this.location.getState() as { created?: boolean } | null)?.created === true);
     this.admin.set(this.route.snapshot.data['adminBookings'] === true);
-    const id = this.route.snapshot.paramMap.get('id');
-    if (!id) { this.loading.set(false); this.error.set('Identifiant absent.'); return; }
-    this.api.get(id, this.admin()).subscribe({ next: (booking) => { this.receive(booking); this.loading.set(false); if (this.admin()) { this.loadOperations(id); if (this.canManage()) this.loadDrivers(id); } }, error: (error: unknown) => { this.fail(error); this.loading.set(false); } });
+    this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
+      const requestId = ++this.pageRequest;
+      const id = params.get('id');
+      this.created.set((this.location.getState() as { created?: boolean } | null)?.created === true);
+      this.booking.set(null); this.operations.set([]); this.drivers.set([]); this.assignment.set(null);
+      this.form.reset(); this.pickupForm.reset(); this.returnForm.reset(); this.driverForm.reset();
+      this.loading.set(true); this.busy.set(false); this.error.set(''); this.success.set('');
+      if (!id) { this.loading.set(false); this.error.set('Identifiant absent.'); return; }
+      this.api.get(id, this.admin()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: (booking) => {
+          if (!this.receive(booking, requestId)) return;
+          this.loading.set(false);
+          if (this.admin()) { this.loadOperations(id, requestId); if (this.canManage()) this.loadDrivers(id, requestId); }
+        },
+        error: (error: unknown) => {
+          if (requestId !== this.pageRequest) return;
+          this.fail(error); this.loading.set(false);
+        },
+      });
+    });
   }
-  private receive(booking: Booking): void { this.booking.set(booking); this.form.patchValue({ pickupLocation: booking.pickupLocation, dropoffLocation: booking.dropoffLocation, internalNote: booking.internalNote ?? '' }); this.busy.set(false); }
+  private receive(booking: Booking, requestId = this.pageRequest): boolean {
+    if (requestId !== this.pageRequest) return false;
+    this.booking.set(booking); this.form.patchValue({ pickupLocation: booking.pickupLocation, dropoffLocation: booking.dropoffLocation, internalNote: booking.internalNote ?? '' }); this.busy.set(false);
+    return true;
+  }
   protected action(action: 'confirm' | 'reject' | 'cancel'): void {
     const booking = this.booking(); if (!booking || this.busy()) return;
+    const requestId = this.pageRequest;
     this.busy.set(true); this.error.set('');
-    this.api.action(booking.id, action).subscribe({ next: (updated) => { this.receive(updated); this.success.set('Le statut est mis à jour.'); }, error: (error: unknown) => this.fail(error) });
+    this.api.action(booking.id, action).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: (updated) => { if (this.receive(updated, requestId)) this.success.set('Le statut est mis à jour.'); }, error: (error: unknown) => this.fail(error, requestId) });
   }
   protected operation(action: BookingOperation['action']): BookingOperation | undefined {
     return this.operations().find((operation) => operation.action === action);
@@ -151,15 +175,17 @@ export class BookingDetailComponent implements OnInit {
   protected recordPickup(id: string): void {
     this.pickupForm.markAllAsTouched();
     if (this.pickupForm.invalid || this.busy()) return;
+    const requestId = this.pageRequest;
     this.busy.set(true); this.error.set('');
-    this.api.pickup(id, this.pickupForm.getRawValue()).subscribe({ next: () => this.refreshAfterOperation(id, 'La prise en charge est enregistrée.'), error: (error: unknown) => this.fail(error) });
+    this.api.pickup(id, this.pickupForm.getRawValue()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: () => this.refreshAfterOperation(id, 'La prise en charge est enregistrée.', requestId), error: (error: unknown) => this.fail(error, requestId) });
   }
   protected recordReturn(id: string): void {
     this.returnForm.markAllAsTouched();
     if (this.returnForm.invalid || this.busy()) return;
+    const requestId = this.pageRequest;
     this.busy.set(true); this.error.set('');
     const value = this.returnForm.getRawValue();
-    this.api.returnVehicle(id, { ...value, damages: value.damages.trim() || null }).subscribe({ next: () => this.refreshAfterOperation(id, 'La restitution est enregistrée.'), error: (error: unknown) => this.fail(error) });
+    this.api.returnVehicle(id, { ...value, damages: value.damages.trim() || null }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: () => this.refreshAfterOperation(id, 'La restitution est enregistrée.', requestId), error: (error: unknown) => this.fail(error, requestId) });
   }
   protected driverName(id: string): string {
     const driver = this.drivers().find((candidate) => candidate.id === id);
@@ -168,48 +194,53 @@ export class BookingDetailComponent implements OnInit {
   protected assignDriver(bookingId: string): void {
     this.driverForm.markAllAsTouched();
     if (this.driverForm.invalid || this.busy()) return;
+    const requestId = this.pageRequest;
     this.busy.set(true); this.error.set('');
     const { driverId, requireCertified } = this.driverForm.getRawValue();
-    this.driversApi.assign(bookingId, driverId, requireCertified).subscribe({
-      next: (assignment) => { this.assignment.set(assignment); this.success.set('Le chauffeur a été affecté.'); this.busy.set(false); },
-      error: (error: unknown) => this.fail(error),
+    this.driversApi.assign(bookingId, driverId, requireCertified).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (assignment) => { if (requestId !== this.pageRequest) return; this.assignment.set(assignment); this.success.set('Le chauffeur a été affecté.'); this.busy.set(false); },
+      error: (error: unknown) => this.fail(error, requestId),
     });
   }
   protected unassignDriver(bookingId: string): void {
     if (this.busy()) return;
+    const requestId = this.pageRequest;
     this.busy.set(true); this.error.set('');
-    this.driversApi.unassign(bookingId).subscribe({
-      next: () => { this.assignment.set(null); this.success.set('L’affectation a été retirée.'); this.busy.set(false); },
-      error: (error: unknown) => this.fail(error),
+    this.driversApi.unassign(bookingId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => { if (requestId !== this.pageRequest) return; this.assignment.set(null); this.success.set('L’affectation a été retirée.'); this.busy.set(false); },
+      error: (error: unknown) => this.fail(error, requestId),
     });
   }
-  private refreshAfterOperation(id: string, message: string): void {
+  private refreshAfterOperation(id: string, message: string, requestId: number): void {
+    if (requestId !== this.pageRequest) return;
     this.success.set(message);
-    this.api.get(id, true).subscribe({ next: (booking) => this.receive(booking), error: (error: unknown) => this.fail(error) });
-    this.loadOperations(id);
+    this.api.get(id, true).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: (booking) => this.receive(booking, requestId), error: (error: unknown) => this.fail(error, requestId) });
+    this.loadOperations(id, requestId);
   }
-  private loadOperations(id: string): void {
-    this.api.operations(id).subscribe({ next: (operations) => this.operations.set(operations), error: (error: unknown) => this.fail(error) });
+  private loadOperations(id: string, requestId: number): void {
+    this.api.operations(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: (operations) => { if (requestId === this.pageRequest) this.operations.set(operations); }, error: (error: unknown) => this.fail(error, requestId) });
   }
-  private loadDrivers(id: string): void {
-    this.driversApi.list().subscribe({ next: (drivers) => this.drivers.set(drivers), error: (error: unknown) => this.fail(error) });
-    this.driversApi.assignment(id).subscribe({
-      next: (assignment) => { this.assignment.set(assignment); if (assignment) this.driverForm.patchValue({ driverId: assignment.driverId }); },
-      error: (error: unknown) => this.fail(error),
+  private loadDrivers(id: string, requestId: number): void {
+    this.driversApi.list().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: (drivers) => { if (requestId === this.pageRequest) this.drivers.set(drivers); }, error: (error: unknown) => this.fail(error, requestId) });
+    this.driversApi.assignment(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (assignment) => { if (requestId !== this.pageRequest) return; this.assignment.set(assignment); if (assignment) this.driverForm.patchValue({ driverId: assignment.driverId }); },
+      error: (error: unknown) => this.fail(error, requestId),
     });
   }
   protected cancel(): void {
     if (!window.confirm('Annuler cette réservation ?')) return;
     if (this.admin()) { this.action('cancel'); return; }
     const booking = this.booking(); if (!booking || this.busy()) return;
+    const requestId = this.pageRequest;
     this.busy.set(true); this.error.set('');
-    this.api.cancel(booking.id).subscribe({ next: (updated) => { this.receive(updated); this.success.set('La réservation est annulée.'); }, error: (error: unknown) => this.fail(error) });
+    this.api.cancel(booking.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: (updated) => { if (this.receive(updated, requestId)) this.success.set('La réservation est annulée.'); }, error: (error: unknown) => this.fail(error, requestId) });
   }
   protected save(): void {
     const booking = this.booking(); this.form.markAllAsTouched(); if (!booking || this.form.invalid || this.busy()) return;
+    const requestId = this.pageRequest;
     this.busy.set(true); this.error.set('');
-    this.api.update(booking.id, this.form.getRawValue()).subscribe({ next: (updated) => { this.receive(updated); this.success.set('Les informations sont enregistrées.'); }, error: (error: unknown) => this.fail(error) });
+    this.api.update(booking.id, this.form.getRawValue()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: (updated) => { if (this.receive(updated, requestId)) this.success.set('Les informations sont enregistrées.'); }, error: (error: unknown) => this.fail(error, requestId) });
   }
   protected eventLabel(action: string): string { return ({ BOOKING_CREATED: 'Demande créée', BOOKING_CONFIRMED: 'Confirmation', BOOKING_REJECTED: 'Refus', BOOKING_CANCELLED: 'Annulation', BOOKING_UPDATED: 'Modification' } as Record<string, string>)[action] ?? action; }
-  private fail(error: unknown): void { this.busy.set(false); this.error.set(error instanceof Error ? error.message : 'La demande a échoué.'); }
+  private fail(error: unknown, requestId = this.pageRequest): void { if (requestId !== this.pageRequest) return; this.busy.set(false); this.error.set(error instanceof Error ? error.message : 'La demande a échoué.'); }
 }

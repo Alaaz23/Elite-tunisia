@@ -1,7 +1,7 @@
 import { APIRequestContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { Temporal } from '@js-temporal/polyfill';
-import { ADMIN_EMAIL, ADMIN_PASSWORD } from './admin-credentials';
+import { ADMIN_EMAIL, adminPassword } from './admin-credentials';
 import { grantFleetGuarantee } from './fleet-setup';
 import { payQuoteInFull } from './quote-setup';
 test.describe.serial('Quotes with PostgreSQL API',()=>{
@@ -9,7 +9,7 @@ test.describe.serial('Quotes with PostgreSQL API',()=>{
   const start=Temporal.Now.zonedDateTimeISO('Africa/Tunis').add({days:60}).with({hour:10,minute:0,second:0,millisecond:0,microsecond:0,nanosecond:0});const end=start.add({hours:25});const valid=Temporal.Now.zonedDateTimeISO('Africa/Tunis').add({days:10}).with({hour:16,minute:0,second:0,millisecond:0,microsecond:0,nanosecond:0});
   let vehicleId='';let ownerToken='';let otherToken='';let adminToken='';let bookingId='';let quoteId='';let quoteReference='';
   test.beforeAll(async({request})=>{
-    adminToken=await apiLogin(request,ADMIN_EMAIL,ADMIN_PASSWORD);
+    adminToken=await apiLogin(request,ADMIN_EMAIL,adminPassword());
     const brand=await mutate(request,adminToken,'POST','/api/admin/brands',{name:`Quote Brand ${suffix}`,description:'E2E brand',active:true});const category=await mutate(request,adminToken,'POST','/api/admin/categories',{name:`Quote Category ${suffix}`,description:'E2E category',active:true});
     const vehicle=await mutate(request,adminToken,'POST','/api/admin/vehicles',{brandId:brand.id,categoryId:category.id,model:`Quote Touring ${suffix}`,year:2025,description:'E2E proposal vehicle',pricePerDay:500,pricePerWeek:3000,priceWithDriver:700,currency:'TND',passengers:5,doors:4,transmission:'AUTOMATIC',fuel:'PETROL',withDriverAvailable:true,status:'AVAILABLE',features:[],images:[]});vehicleId=vehicle.id as string;
         await grantFleetGuarantee(request,adminToken,vehicleId,suffix,Temporal.Now.zonedDateTimeISO('Africa/Tunis').add({days:1}).toInstant().toString(),Temporal.Now.zonedDateTimeISO('Africa/Tunis').add({days:89}).toInstant().toString());
@@ -86,4 +86,4 @@ test.describe.serial('Quotes with PostgreSQL API',()=>{
 async function csrf(request:APIRequestContext):Promise<string>{return (await (await request.get('/api/auth/csrf')).json()).token as string;}
 async function apiLogin(request:APIRequestContext,email:string,password:string):Promise<string>{const token=await csrf(request);const response=await request.post('/api/auth/login',{headers:{'X-XSRF-TOKEN':token},data:{email,password}});expect(response.status()).toBe(200);return (await response.json()).accessToken as string;}
 async function mutate(request:APIRequestContext,token:string,method:string,url:string,data:unknown):Promise<Record<string,any>>{const csrfToken=await csrf(request);const response=await request.fetch(url,{method,headers:{Authorization:`Bearer ${token}`,'X-XSRF-TOKEN':csrfToken},data});expect(response.ok(),`${method} ${url}: ${response.status()} ${response.ok()?'':await response.text()}`).toBe(true);return await response.json();}
-async function login(page:Page,email:string,password:string,admin=false){await page.goto(admin?'/auth/admin-login':'/auth/login');await page.getByLabel('Adresse e-mail').fill(email);await page.getByLabel('Mot de passe').fill(password);await page.getByRole('button',{name:/Se connecter/}).click();await expect(page).toHaveURL(admin?/\/admin$/:/\/customer\/dashboard$/);}
+async function login(page:Page,email:string,password:string,admin=false){await page.goto(admin?'/auth/admin-login':'/auth/login');await page.getByLabel('Adresse e-mail').fill(email);await page.getByLabel('Mot de passe').fill(password);await page.getByRole('button',{name:/Se connecter/}).click();await expect(page).toHaveURL(admin?/\/admin(\/bookings)?$/:/\/customer\/dashboard$/);}

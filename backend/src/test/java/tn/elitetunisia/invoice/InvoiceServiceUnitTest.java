@@ -18,6 +18,7 @@ import tn.elitetunisia.quote.QuoteEntity;
 public class InvoiceServiceUnitTest {
     @Autowired InvoiceService svc;
     @Autowired InvoiceRepository invoices;
+    @Autowired tn.elitetunisia.booking.BookingRepository bookings;
     @Autowired tn.elitetunisia.TestFixtures fixtures;
     @Autowired tn.elitetunisia.quote.QuoteService quotes;
     @Autowired tn.elitetunisia.payment.PaymentService payments;
@@ -38,6 +39,21 @@ public class InvoiceServiceUnitTest {
         // mutate quote summary lines (simulate mutation) and assert invoice lines remain unchanged
         // the returned `inv` is expected to contain snapshot lines; validate directly
         assertFalse(inv.getLines().isEmpty(), "Invoice lines must be immutable snapshot of quote");
+    }
+
+    @Test
+    public void returnChargeInvoiceHasNoQuoteAndSingleReturnChargeLine() {
+        var f = fixtures.createBooking(24);
+        var booking = bookings.findById(f.booking().id()).orElseThrow();
+        var charge = new BigDecimal("45.000");
+
+        var inv = svc.createReturnChargeInvoice(booking, charge);
+
+        assertNull(inv.getQuote(), "Une facture de frais de retour n'a pas de devis");
+        assertEquals(charge, inv.getTotalAmount());
+        assertEquals(1, inv.getLines().size());
+        assertEquals("RETURN_CHARGE", inv.getLines().get(0).getType());
+        assertEquals(0, charge.compareTo(inv.getLines().get(0).getUnitPrice()));
     }
 
     @Test

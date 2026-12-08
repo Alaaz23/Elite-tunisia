@@ -24,7 +24,7 @@ import { AuthService } from '../../core/auth/auth.service';
     .admin-nav a { padding:.72rem .7rem; color:var(--color-muted); font-size:.8rem; text-decoration:none; }
     .admin-nav a:hover { background:rgba(47,67,52,.08); color:var(--color-ink); }
     .admin-main { min-width:0; }
-    @media(max-width:760px) { .admin-shell { display:block; } .admin-nav { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); padding:.8rem; border-right:0; border-bottom:1px solid var(--color-line); } .eyebrow { grid-column:1/-1; } }
+    @media(max-width:760px) { .admin-shell { display:block; } .admin-main { overflow-x:auto; } .admin-nav { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); padding:.8rem; border-right:0; border-bottom:1px solid var(--color-line); } .eyebrow { grid-column:1/-1; } }
     @media(max-width:560px) { .admin-header { flex-wrap:wrap; gap:.75rem; padding:.8rem 1rem; } .header-actions { width:100%; justify-content:flex-end; } }
   `,
 })

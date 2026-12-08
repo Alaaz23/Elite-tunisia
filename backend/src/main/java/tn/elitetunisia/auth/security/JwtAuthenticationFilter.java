@@ -1,6 +1,7 @@
 package tn.elitetunisia.auth.security;
 
 import java.io.IOException;
+import java.util.UUID;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
@@ -31,7 +32,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (authorization != null && authorization.startsWith("Bearer ")) {
             try {
                 Claims claims = tokens.parse(authorization.substring(7));
-                users.findByEmailIgnoreCase(claims.getSubject())
+                if (claims.getSubject() == null) {
+                    throw new IllegalArgumentException("Access token subject is required.");
+                }
+                users.findWithAuthoritiesById(UUID.fromString(claims.getSubject()))
                     .filter(user -> user.isEnabled())
                     .ifPresentOrElse(user -> SecurityContextHolder.getContext().setAuthentication(
                         new UsernamePasswordAuthenticationToken(user.getEmail(), null, AuthAuthorities.from(user))),

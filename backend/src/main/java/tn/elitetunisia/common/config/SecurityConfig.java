@@ -86,7 +86,8 @@ public class SecurityConfig {
                             "/api-docs/**", "/swagger-ui/**", "/swagger-ui.html", "/actuator/health/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/vehicles", "/api/vehicles/**", "/api/brands", "/api/brands/**",
                     "/api/categories", "/api/categories/**", "/api/files/**").permitAll()
-                        .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/services").permitAll()
+                .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers("/api/admin/transfers", "/api/admin/transfers/**").hasAllAuthorities("admin:access", "bookings:manage")
                 .requestMatchers(HttpMethod.GET, "/api/admin/services", "/api/admin/services/**").hasAllAuthorities("admin:access", "services:read")
                 .requestMatchers("/api/admin/services", "/api/admin/services/**").hasAllAuthorities("admin:access", "services:manage")

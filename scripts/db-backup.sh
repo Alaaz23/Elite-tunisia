@@ -3,12 +3,12 @@
 # Lecture seule sur la base source. Le mot de passe n'est jamais passé en argument : définir PGPASSWORD
 # ou utiliser un fichier ~/.pgpass (droits 600). Le fichier produit n'est jamais écrasé.
 #
-# Usage : PGPASSWORD=... ./scripts/db-backup.sh -d elite_tunisia -u elite -o /var/backups/elite [-h 127.0.0.1] [-p 5432]
+# Usage : PGPASSWORD=... ./scripts/db-backup.sh -d elite_tunisia -u elite -o /var/backups/elite -p <port non 5432> [-h 127.0.0.1]
 set -euo pipefail
 
 usage() { echo "Usage: $0 -d <base> -u <utilisateur> -o <dossier> [-h <hôte>] [-p <port>]" >&2; exit 2; }
 
-database=""; user=""; outdir=""; host="127.0.0.1"; port="5432"
+database=""; user=""; outdir=""; host="127.0.0.1"; port=""
 while getopts "d:u:o:h:p:" opt; do
   case "$opt" in
     d) database="$OPTARG" ;;
@@ -20,6 +20,8 @@ while getopts "d:u:o:h:p:" opt; do
   esac
 done
 [[ -n "${database//[[:space:]]/}" && -n "${user//[[:space:]]/}" && -n "${outdir//[[:space:]]/}" ]] || usage
+[[ -n "$port" ]] || { echo "Port requis (-p) : le port 5432 (instance principale) est interdit." >&2; exit 1; }
+[[ "$port" != "5432" ]] || { echo "Le port 5432 (instance principale) est interdit par la procédure." >&2; exit 1; }
 command -v pg_dump >/dev/null || { echo "pg_dump introuvable dans le PATH." >&2; exit 1; }
 command -v pg_restore >/dev/null || { echo "pg_restore introuvable dans le PATH." >&2; exit 1; }
 command -v sha256sum >/dev/null || { echo "sha256sum introuvable." >&2; exit 1; }

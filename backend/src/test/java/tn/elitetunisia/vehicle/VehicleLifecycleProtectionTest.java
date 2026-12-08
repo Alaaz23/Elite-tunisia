@@ -37,6 +37,7 @@ public class VehicleLifecycleProtectionTest {
     @Mock AuditService audit;
     @Mock FileStorageService storage;
     @Mock tn.elitetunisia.partner.VehiclePartnerAssignmentRepository partnerAssignments;
+    @Mock VehicleMaintenancePeriodRepository maintenancePeriods;
 
     VehicleService svc;
     UUID vehicleId;
@@ -45,7 +46,7 @@ public class VehicleLifecycleProtectionTest {
     @BeforeEach
     void init() {
         MockitoAnnotations.openMocks(this);
-        svc = new VehicleService(vehicles, brands, categories, bookings, audit, storage, partnerAssignments);
+        svc = new VehicleService(vehicles, brands, categories, bookings, audit, storage, partnerAssignments, maintenancePeriods);
         vehicleId = UUID.randomUUID();
         vehicle = mock(VehicleEntity.class);
         when(vehicle.getStatus()).thenReturn(VehicleStatus.AVAILABLE);
@@ -174,6 +175,33 @@ public class VehicleLifecycleProtectionTest {
         DomainException ex = assertThrows(DomainException.class,
                 () -> svc.delete(vehicleId, UUID.randomUUID(), "127.0.0.1"));
         assertEquals("VEHICLE_HAS_BOOKINGS", ex.getCode());
+        verify(vehicles, never()).delete(any(VehicleEntity.class));
+    }
+
+    @Test
+    void enteringMaintenanceOpensMaintenancePeriod() {
+        noActiveBooking();
+        setStatus(VehicleStatus.MAINTENANCE);
+        verify(maintenancePeriods).save(any(VehicleMaintenancePeriodEntity.class));
+    }
+
+    @Test
+    void leavingMaintenanceClosesOpenPeriod() {
+        when(vehicle.getStatus()).thenReturn(VehicleStatus.MAINTENANCE);
+        VehicleMaintenancePeriodEntity open = mock(VehicleMaintenancePeriodEntity.class);
+        when(maintenancePeriods.findFirstByVehicleIdAndEndedAtIsNull(any())).thenReturn(Optional.of(open));
+        setStatus(VehicleStatus.AVAILABLE);
+        verify(open).close(any(UUID.class), any(Instant.class));
+        verify(maintenancePeriods, never()).save(any(VehicleMaintenancePeriodEntity.class));
+    }
+
+    @Test
+    void deleteWithMaintenanceHistoryIsRefused() {
+        when(bookings.countByVehicle(vehicleId, List.of(BookingStatus.values()))).thenReturn(0L);
+        when(maintenancePeriods.existsByVehicleId(vehicleId)).thenReturn(true);
+        DomainException ex = assertThrows(DomainException.class,
+                () -> svc.delete(vehicleId, UUID.randomUUID(), "127.0.0.1"));
+        assertEquals("VEHICLE_HAS_MAINTENANCE_HISTORY", ex.getCode());
         verify(vehicles, never()).delete(any(VehicleEntity.class));
     }
 

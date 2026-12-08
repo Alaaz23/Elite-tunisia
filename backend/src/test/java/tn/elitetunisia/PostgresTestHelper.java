@@ -45,7 +45,7 @@ public final class PostgresTestHelper {
             new java.security.SecureRandom().nextBytes(random);
             System.setProperty("app.security.jwt.secret", java.util.Base64.getEncoder().encodeToString(random));
         }
-        System.clearProperty("spring.profiles.active");
+        System.setProperty("spring.profiles.active", "test");
         return true;
     }
 

@@ -1,12 +1,14 @@
 package tn.elitetunisia.payment.provider;
 
 import org.springframework.stereotype.Service;
+import org.springframework.context.annotation.Profile;
 import tn.elitetunisia.payment.PaymentEntity;
 import tn.elitetunisia.payment.PaymentStatus;
 
 import java.util.UUID;
 
 @Service
+@Profile("!prod & (dev | test)")
 public class SimulatedPaymentProvider implements PaymentProvider {
     @Override
     public PaymentResult process(PaymentEntity payment) {

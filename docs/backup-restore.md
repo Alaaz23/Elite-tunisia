@@ -1,5 +1,7 @@
 # Sauvegarde et restauration PostgreSQL
 
+> Note : la procédure opérationnelle à jour est dans [BACKUP_RESTORE.md](../BACKUP_RESTORE.md). Les résultats de test ci-dessous (schéma V1 à V32, base `et_release_check`) proviennent d'une session antérieure. Ils ne sont pas reproduits dans l'état actuel, où PostgreSQL reste BLOCKED faute d'identifiants.
+
 Scripts : [`scripts/db-backup.ps1`](../scripts/db-backup.ps1) et [`scripts/db-restore.ps1`](../scripts/db-restore.ps1) (PowerShell, outils clients PostgreSQL 18).
 
 ## Principes de sécurité

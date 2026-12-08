@@ -2,21 +2,23 @@ import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { BehaviorSubject } from 'rxjs';
 import { errorInterceptor } from '../../core/interceptors/error.interceptor';
 import { VehicleDetailComponent } from './vehicle-detail.component';
 
 describe('VehicleDetailComponent', () => {
   let http: HttpTestingController;
+  let params: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
 
   beforeEach(async () => {
+    params = new BehaviorSubject(convertToParamMap({ id: 'vehicle-1' }));
     await TestBed.configureTestingModule({
       imports: [VehicleDetailComponent],
       providers: [
         provideHttpClient(withInterceptors([errorInterceptor])),
         provideHttpClientTesting(),
         provideRouter([]),
-        { provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ id: 'vehicle-1' })) } },
+        { provide: ActivatedRoute, useValue: { paramMap: params } },
       ],
     }).compileComponents();
     http = TestBed.inject(HttpTestingController);
@@ -46,6 +48,34 @@ describe('VehicleDetailComponent', () => {
 
     const alert = (fixture.nativeElement as HTMLElement).querySelector('[role="alert"]');
     expect(alert?.textContent).toContain('Véhicule introuvable.');
+  });
+
+  it('does not replace the selected vehicle with an older route response', () => {
+    const fixture = TestBed.createComponent(VehicleDetailComponent);
+    fixture.detectChanges();
+    const oldRequest = http.expectOne('/api/vehicles/vehicle-1');
+    params.next(convertToParamMap({ id: 'vehicle-2' }));
+    http.expectOne('/api/vehicles/vehicle-2').flush({ ...vehicle(), id: 'vehicle-2', model: 'Current' });
+    oldRequest.flush(vehicle());
+    fixture.detectChanges();
+    const text = fixture.nativeElement.textContent;
+    expect(text).toContain('Current');
+    expect(text).not.toContain('Touring');
+  });
+
+  it('ignores an older failure and removes the vehicle when the route has no id', () => {
+    const fixture = TestBed.createComponent(VehicleDetailComponent);
+    fixture.detectChanges();
+    const oldRequest = http.expectOne('/api/vehicles/vehicle-1');
+    params.next(convertToParamMap({ id: 'vehicle-2' }));
+    http.expectOne('/api/vehicles/vehicle-2').flush({ ...vehicle(), id: 'vehicle-2', model: 'Current' });
+    oldRequest.flush({}, { status: 404, statusText: 'Not Found' });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role="alert"]')).toBeNull();
+    params.next(convertToParamMap({}));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Identifiant de véhicule absent.');
+    expect(fixture.nativeElement.textContent).not.toContain('Current');
   });
 });
 

@@ -25,7 +25,7 @@ interface CustomerProfile {
       @if (loading()) { <p class="loading-state" role="status">Chargement du profil…</p> }
       @if (errorMessage()) { <p class="alert alert-error" role="alert">{{ errorMessage() }}</p> }
       @if (successMessage()) { <p class="alert alert-success" role="status">{{ successMessage() }}</p> }
-      @if (!loading()) {
+      @if (profileLoaded()) {
         <form [formGroup]="form" (ngSubmit)="save()" novalidate>
           <div class="field"><label for="profile-email">Adresse e-mail</label><input id="profile-email" type="email" [value]="email()" disabled><small>L’adresse e-mail de connexion ne peut pas être modifiée ici.</small></div>
           <div class="name-grid"><div class="field"><label for="profile-first">Prénom</label><input id="profile-first" formControlName="firstName" autocomplete="given-name"><span class="field-error">{{ fieldError('firstName') }}</span></div><div class="field"><label for="profile-last">Nom</label><input id="profile-last" formControlName="lastName" autocomplete="family-name"><span class="field-error">{{ fieldError('lastName') }}</span></div></div>
@@ -59,6 +59,7 @@ export class CustomerProfileComponent implements OnInit {
   private readonly baseUrl = inject(API_BASE_URL);
   private readonly builder = inject(FormBuilder);
   protected readonly loading = signal(true);
+  protected readonly profileLoaded = signal(false);
   protected readonly saving = signal(false);
   protected readonly email = signal('');
   protected readonly errorMessage = signal('');
@@ -74,10 +75,12 @@ export class CustomerProfileComponent implements OnInit {
       next: (profile) => {
         this.email.set(profile.email);
         this.form.patchValue({ firstName: profile.firstName, lastName: profile.lastName, phone: profile.phone });
+        this.profileLoaded.set(true);
         this.loading.set(false);
       },
       error: (error: unknown) => {
         this.errorMessage.set(error instanceof Error ? error.message : 'Impossible de charger le profil.');
+        this.profileLoaded.set(false);
         this.loading.set(false);
       },
     });

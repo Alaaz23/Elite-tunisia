@@ -2,7 +2,7 @@ import { APIRequestContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { readFileSync } from 'node:fs';
 import { Temporal } from '@js-temporal/polyfill';
-import { ADMIN_EMAIL, ADMIN_PASSWORD } from './admin-credentials';
+import { ADMIN_EMAIL, adminPassword } from './admin-credentials';
 import { grantFleetGuarantee } from './fleet-setup';
 import { acceptAndPayQuote } from './quote-setup';
 
@@ -19,7 +19,7 @@ test.describe.serial('Booking engine with real API', () => {
   let vehicleId = ''; let bookingId = ''; let reference = '';
 
   test.beforeAll(async ({ request }) => {
-    const admin = await apiLogin(request, ADMIN_EMAIL, ADMIN_PASSWORD);
+    const admin = await apiLogin(request, ADMIN_EMAIL, adminPassword());
     const brand = await mutate(request, admin, 'POST', '/api/admin/brands', { name: `Booking Brand ${suffix}`, description: 'E2E booking brand', active: true });
     const category = await mutate(request, admin, 'POST', '/api/admin/categories', { name: `Booking Category ${suffix}`, description: 'E2E booking category', active: true });
     const vehicle = await mutate(request, admin, 'POST', '/api/admin/vehicles', {
@@ -72,7 +72,7 @@ test.describe.serial('Booking engine with real API', () => {
   });
 
   test('authorized agent finds and confirms the request; overlap is refused', async ({ page, request }) => {
-    const adminToken = await apiLogin(request, ADMIN_EMAIL, ADMIN_PASSWORD);
+    const adminToken = await apiLogin(request, ADMIN_EMAIL, adminPassword());
     const customerToken = await apiLogin(request, customerEmail, password);
     await acceptAndPayQuote(request, adminToken, customerToken, bookingId, validUntil);
     await login(page, agentEmail, password, true);
@@ -128,7 +128,7 @@ test.describe.serial('Booking engine with real API', () => {
       vehicleId, startDateTime: start.toInstant().toString(), endDateTime: end.toInstant().toString(),
       pickupLocation: 'Tunis', dropoffLocation: 'Tunis',
     });
-    const adminToken = await apiLogin(request, ADMIN_EMAIL, ADMIN_PASSWORD);
+    const adminToken = await apiLogin(request, ADMIN_EMAIL, adminPassword());
     await acceptAndPayQuote(request, adminToken, ownerToken, booking.id as string, validUntil);
     await mutate(request, adminToken, 'PATCH', `/api/admin/bookings/${booking.id}/confirm`, {});
 
@@ -183,7 +183,7 @@ test.describe.serial('Booking engine with real API', () => {
     await expectPdfDownload(page, customerRow.getByRole('button', { name: 'Télécharger' }));
 
     await page.getByRole('button', { name: 'Déconnexion' }).click();
-    await login(page, ADMIN_EMAIL, ADMIN_PASSWORD, true);
+    await login(page, ADMIN_EMAIL, adminPassword(), true);
     await page.goto('/admin/invoices');
     const adminRow = page.locator('tr', { hasText: charge!.reference });
     await expect(adminRow).toBeVisible();
@@ -203,7 +203,7 @@ async function login(page: Page, email: string, password: string, admin = false)
   await page.goto(admin ? '/auth/admin-login' : '/auth/login');
   await page.getByLabel('Adresse e-mail').fill(email); await page.getByLabel('Mot de passe').fill(password);
   await page.getByRole('button', { name: /Se connecter/ }).click();
-  await expect(page).toHaveURL(admin ? /\/admin$/ : /\/customer\/dashboard$/);
+  await expect(page).toHaveURL(admin ? /\/admin(\/bookings)?$/ : /\/customer\/dashboard$/);
 }
 async function csrfToken(request: APIRequestContext): Promise<string> { return (await (await request.get('/api/auth/csrf')).json()).token as string; }
 async function apiLogin(request: APIRequestContext, email: string, password: string): Promise<string> {
